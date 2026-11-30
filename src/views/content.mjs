@@ -317,7 +317,7 @@ export function renderFAQ() {
     },
     {
       q: '2. Thời gian giao hàng mất bao lâu?',
-      a: '• <strong>Nội thành Hà Nội &amp; TP.HCM:</strong> Giao hàng hỏa tốc trong 2 giờ hoặc trong ngày theo yêu cầu.<br />• <strong>Các tỉnh thành khác:</strong> Từ 2 - 3 ngày làm việc qua dịch vụ vận chuyển nhanh.',
+      a: 'Phí giao hàng hiển thị khi xác nhận đơn. Sau khi đặt, bạn có thể theo dõi tiến độ trong tài khoản.',
     },
     {
       q: '3. Chính sách đổi trả hàng trong 7 ngày như thế nào?',
@@ -325,11 +325,7 @@ export function renderFAQ() {
     },
     {
       q: '4. CutTayShop hỗ trợ các phương thức thanh toán nào?',
-      a: 'Chúng tôi hỗ trợ đa dạng phương thức: Thanh toán tiền mặt khi nhận hàng (COD), Quét mã VietQR tiện lợi từ 40+ ứng dụng ngân hàng, và thẻ ATM nội địa / Internet Banking.',
-    },
-    {
-      q: '5. Làm thế nào để trở thành hội viên CutTayShop+?',
-      a: 'Bạn chỉ cần tạo tài khoản thành viên miễn phí tại website. Mọi đơn hàng thành công sẽ tự động tích điểm CutTayShop+ để nâng hạng từ Bạc lên Vàng và Kim Cương với nhiều ưu đãi giảm giá độc quyền.',
+      a: 'Bạn thanh toán khi nhận hàng (COD).',
     },
   ];
 
@@ -361,13 +357,9 @@ export function renderPaymentMethods() {
     badgeIcon: '💳',
     badgeText: 'Tiện lợi & An toàn',
     pageTitle: 'Phương Thức Thanh Toán Tại CutTayShop',
-    subtitle: 'Đa dạng lựa chọn thanh toán linh hoạt, bảo mật tuyệt đối cho mọi khách hàng.',
+    subtitle: 'Thanh toán khi nhận hàng (COD).',
     inner: `  <div class="content-editorial-card">
-    <h2 class="content-heading">1. Thanh toán tiền mặt khi nhận hàng (COD)</h2>
-    <p>Khách hàng có thể thanh toán tiền mặt trực tiếp cho nhân viên bưu tá khi nhận kiện hàng. Đây là hình thức an tâm và phổ biến nhất được hỗ trợ trên 63 tỉnh thành.</p>
-
-    <h2 class="content-heading">2. Chuyển khoản VietQR tức thì</h2>
-    <p>Quét mã QR bằng ứng dụng ngân hàng di động (MoMo, ZaloPay, Vietcombank, Techcombank, MB Bank, v.v.). Hệ thống tự động đối soát giao dịch trong 3 giây mà không cần nhập số tài khoản thủ công.</p>
+    <p>Tổng tiền gồm giá sản phẩm, phí vận chuyển và khoản giảm giá hiển thị trước khi bạn đặt đơn. Bạn thanh toán số tiền đó khi nhận hàng.</p>
   </div>`,
   });
 }
@@ -382,13 +374,13 @@ export function renderPrivacyPolicy() {
     subtitle: 'Cam kết bảo vệ tuyệt đối dữ liệu cá nhân của khách hàng theo tiêu chuẩn an toàn thông tin.',
     inner: `  <div class="content-editorial-card">
     <h2 class="content-heading">1. Mục đích thu thập thông tin</h2>
-    <p>CutTayShop chỉ thu thập các thông tin tối thiểu cần thiết để phục vụ công tác giao nhận đơn hàng và chăm sóc khách hàng, bao gồm: Họ tên, số điện thoại, địa chỉ nhận hàng và địa chỉ email nhận hóa đơn điện tử.</p>
+    <p>CutTayShop chỉ thu thập các thông tin tối thiểu cần thiết để phục vụ công tác giao nhận đơn hàng và chăm sóc khách hàng, bao gồm: Họ tên, số điện thoại, địa chỉ nhận hàng và địa chỉ email tài khoản.</p>
 
     <h2 class="content-heading">2. Phạm vi sử dụng thông tin</h2>
     <p>Thông tin của bạn chỉ được sử dụng nội bộ nhằm mục đích:</p>
     <ul>
       <li>Xử lý và bàn giao kiện hàng cho đối tác vận chuyển được ủy quyền.</li>
-      <li>Gửi thông báo tiến độ đơn hàng qua SMS hoặc Email.</li>
+      <li>Hiển thị tiến độ đơn hàng trong tài khoản của bạn.</li>
       <li>Hỗ trợ bảo hành, đổi trả và giải quyết khiếu nại của khách hàng.</li>
     </ul>
 
@@ -441,39 +433,10 @@ export function renderShippingPolicy() {
     pageTitle: 'Chính Sách Vận Chuyển & Cước Phí',
     subtitle: 'Thông tin về thời gian giao hàng, bảng giá cước và chính sách miễn phí vận chuyển.',
     inner: `  <div class="content-editorial-card">
-    <h2 class="content-heading">1. Bảng giá cước vận chuyển tiêu chuẩn</h2>
-    <table class="table-styled" style="width: 100%; border-collapse: collapse; margin-top: 16px; margin-bottom: 24px;">
-      <thead>
-        <tr style="background: var(--color-bg-secondary); text-align: left;">
-          <th style="padding: 12px;">Khu vực giao hàng</th>
-          <th style="padding: 12px;">Thời gian dự kiến</th>
-          <th style="padding: 12px;">Cước phí</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr style="border-bottom: 1px solid var(--color-border);">
-          <td style="padding: 12px;">Nội thành Hà Nội &amp; TP.HCM (Hỏa tốc 2H)</td>
-          <td style="padding: 12px;">Dưới 2 giờ</td>
-          <td style="padding: 12px;">45.000 ₫</td>
-        </tr>
-        <tr style="border-bottom: 1px solid var(--color-border);">
-          <td style="padding: 12px;">Nội thành Hà Nội &amp; TP.HCM (Tiêu chuẩn)</td>
-          <td style="padding: 12px;">1 - 2 ngày</td>
-          <td style="padding: 12px;">25.000 ₫</td>
-        </tr>
-        <tr>
-          <td style="padding: 12px;">Các tỉnh thành toàn quốc</td>
-          <td style="padding: 12px;">2 - 3 ngày</td>
-          <td style="padding: 12px;">30.000 ₫</td>
-        </tr>
-      </tbody>
-    </table>
+    <h2 class="content-heading">Phí và tiến độ giao hàng</h2>
+    <p>Phí giao hàng và mức miễn phí hiện hành được tính khi xác nhận đơn. Bạn có thể tra cứu tiến độ trong tài khoản.</p>
 
-    <h2 class="content-heading">2. Chính sách miễn phí vận chuyển (Freeship)</h2>
-    <p>• <strong>Đơn hàng từ 250.000 ₫:</strong> Tặng mã giảm 30.000 ₫ phí ship khi nhập coupon <code>FREESHIP50</code>.</p>
-    <p>• <strong>Hội viên CutTayShop+ Vàng &amp; Kim Cương:</strong> Tặng 4 mã Freeship toàn quốc vào ngày đầu mỗi tháng.</p>
-
-    <h2 class="content-heading">3. Đồng kiểm khi nhận hàng</h2>
+    <h2 class="content-heading">Đồng kiểm khi nhận hàng</h2>
     <p>Khách hàng có quyền yêu cầu đồng kiểm tra ngoại quan kiện hàng cùng nhân viên bưu tá trước khi ký nhận và thanh toán tiền mặt (COD).</p>
   </div>`,
   });

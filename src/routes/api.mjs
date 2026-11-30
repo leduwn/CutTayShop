@@ -50,15 +50,26 @@ export function registerApiRoutes(router) {
   router.post('/api/v1/cart/add', (req, res) => {
     const productId = Number(req.body?.productId);
     const variantId = req.body?.variantId ? Number(req.body.variantId) : null;
-    const quantity = Math.max(1, Number(req.body?.quantity) || 1);
+    const quantity = Number(req.body?.quantity ?? 1);
 
+    if (!Number.isSafeInteger(productId) || productId < 1 || !Number.isSafeInteger(quantity) || quantity < 1
+      || (variantId !== null && (!Number.isSafeInteger(variantId) || variantId < 1))) {
+      return sendJson(res, { success: false, message: 'Thông tin sản phẩm không hợp lệ.' }, 400);
+    }
     const product = repo.getProductById(productId);
     if (!product) {
       return sendJson(res, { success: false, message: 'Sản phẩm không tồn tại' }, 404);
     }
 
+    const identity = cartIdentity(req);
+    const existing = repo.getCart(identity).items.filter((item) => item.productId === productId)
+      .reduce((count, item) => count + item.quantity, 0);
+    if (!product.inStock || (variantId && !product.variants.some((variant) => variant.id === variantId && variant.inStock))
+      || quantity + existing > product.totalStock) {
+      return sendJson(res, { success: false, message: 'Sản phẩm hoặc số lượng này hiện không còn hàng.' }, 409);
+    }
     const cart = repo.addCartItem({
-      ...cartIdentity(req),
+      ...identity,
       productId,
       variantId,
       quantity,
@@ -82,53 +93,36 @@ export function registerApiRoutes(router) {
     const itemId = Number(req.body?.itemId);
     const quantity = Number(req.body?.quantity);
 
-    if (!itemId || Number.isNaN(quantity)) {
+    if (!Number.isSafeInteger(itemId) || itemId < 1 || !Number.isSafeInteger(quantity) || quantity < 0) {
       return sendJson(res, { success: false, message: 'Tham số không hợp lệ' }, 400);
     }
 
-    const cart = repo.updateCartItem({ ...cartIdentity(req), itemId, quantity });
+    const identity = cartIdentity(req);
+    const items = repo.getCart(identity).items;
+    const item = items.find((row) => row.id === itemId);
+    if (!item) return sendJson(res, { success: false, message: 'Không tìm thấy sản phẩm trong giỏ.' }, 404);
+    const others = items.filter((row) => row.id !== itemId && row.productId === item.productId)
+      .reduce((count, row) => count + row.quantity, 0);
+    if (quantity > item.quantity && (quantity + others > item.totalStock || (item.variantId && !item.variantAvailable))) {
+      return sendJson(res, { success: false, message: 'Số lượng trong kho không đủ.' }, 409);
+    }
+    const cart = repo.updateCartItem({ ...identity, itemId, quantity });
     sendJson(res, { success: true, cart });
   });
 
   router.post('/api/v1/cart/remove', (req, res) => {
     const itemId = Number(req.body?.itemId);
-    if (!itemId) return sendJson(res, { success: false, message: 'Thiếu itemId' }, 400);
+    if (!Number.isSafeInteger(itemId) || itemId < 1) return sendJson(res, { success: false, message: 'Thiếu itemId' }, 400);
 
     const cart = repo.removeCartItem({ ...cartIdentity(req), itemId });
     sendJson(res, { success: true, cart });
   });
 
   router.post('/api/v1/cart/apply-coupon', (req, res) => {
-    const code = (req.body?.code || '').trim();
-    const coupon = repo.getCouponByCode(code);
-
-    if (!coupon || !coupon.isActive) {
-      return sendJson(res, { success: false, message: 'Mã giảm giá không hợp lệ hoặc đã hết hạn' }, 400);
-    }
-
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim().slice(0, 64) : '';
     const cart = repo.getCart(cartIdentity(req));
-    if (cart.subtotal < coupon.minOrderValue) {
-      return sendJson(res, {
-        success: false,
-        message: `Đơn hàng tối thiểu ${n0(coupon.minOrderValue)}₫ để dùng mã này`,
-      }, 400);
-    }
-
-    let discount = coupon.discountAmount;
-    if (coupon.discountPercent) {
-      discount = Math.min(coupon.discountAmount, Math.round(cart.subtotal * coupon.discountPercent / 100));
-    }
-
-    sendJson(res, {
-      success: true,
-      message: `Áp dụng thành công mã ${coupon.code}: ${coupon.title}`,
-      code: coupon.code,
-      discountAmount: discount,
-      discountPercent: coupon.discountPercent,
-      minOrderValue: coupon.minOrderValue,
-      subtotal: cart.subtotal,
-      total: Math.max(0, cart.subtotal - discount),
-    });
+    const result = repo.evaluateCartCoupon(cart, code, req.user?.id);
+    sendJson(res, result, result.success ? 200 : 400);
   });
 
   /* --------------------------------------------------------------- wishlist */
@@ -177,14 +171,23 @@ export function registerApiRoutes(router) {
     }
 
     const productId = Number(req.body?.productId);
-    const rating = Math.min(5, Math.max(1, Number(req.body?.rating) || 5));
-    const comment = String(req.body?.comment || '').trim();
+    const rating = Number(req.body?.rating);
+    const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
+    if (!Number.isSafeInteger(productId) || productId < 1 || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return sendJson(res, { success: false, message: 'Vui lòng chọn từ 1 đến 5 sao.' }, 400);
+    }
 
     if (!repo.getProductById(productId)) {
       return sendJson(res, { success: false, message: 'Sản phẩm không tồn tại' }, 404);
     }
-    if (comment.length < 5) {
-      return sendJson(res, { success: false, message: 'Nội dung đánh giá quá ngắn' }, 400);
+    if (!repo.hasDeliveredProduct(req.user.id, productId)) {
+      return sendJson(res, { success: false, message: 'Bạn có thể đánh giá sau khi đã nhận sản phẩm.' }, 403);
+    }
+    if (repo.hasProductReview(req.user.id, productId)) {
+      return sendJson(res, { success: false, message: 'Bạn đã gửi đánh giá cho sản phẩm này.' }, 409);
+    }
+    if (comment.length < 5 || comment.length > 2000) {
+      return sendJson(res, { success: false, message: 'Nội dung đánh giá cần từ 5 đến 2.000 ký tự.' }, 400);
     }
 
     repo.addReview({

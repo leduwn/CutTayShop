@@ -1,7 +1,9 @@
 /** Route cổng quản trị Admin — CRUD thật, yêu cầu đăng nhập vai trò admin. */
 import * as repo from '../repository.mjs';
 import { sendHtml, sendJson, redirect } from '../http/utils.mjs';
-import { requireAdmin } from './account.mjs';
+import { createLoginCheck, localTarget, requireAdmin } from './account.mjs';
+import { clearSessionCookie, hashPassword, newSessionToken, sessionCookie, sessionExpiry, validPassword, verifyPassword } from '../auth.mjs';
+import { usesSecureCookies } from '../http/session.mjs';
 import {
   renderAdminDashboard, renderAdminProducts, renderAdminProductCreate,
   renderAdminProductEdit, renderAdminCategories, renderAdminOrders,
@@ -9,7 +11,7 @@ import {
   renderAdminCustomerDetail, renderAdminInventory, renderAdminCoupons,
   renderAdminFlashSale, renderAdminBanners, renderAdminBlog, renderAdminReviews,
   renderAdminReport, renderAdminVariants, renderAdminRoles, renderAdminSettings,
-  renderAdminSupport, renderAdminUsers, renderAdminAudit, setAdminUser,
+  renderAdminSupport, renderAdminUsers, renderAdminAudit, renderAdminLogin, renderAdminPasswordChange, setAdminUser,
 } from '../views/admin.mjs';
 
 /** Bọc handler: chặn nếu không phải admin. */
@@ -28,7 +30,79 @@ function audit(req, action, entity, entityId, detail) {
   });
 }
 
+function readCoupon(body = {}) {
+  const text = (key) => typeof body[key] === 'string' ? body[key].trim() : '';
+  const code = text('code').toUpperCase();
+  const title = text('title');
+  const description = text('description');
+  const validUntil = text('validUntil');
+  const discountAmount = Number(body.discountAmount || 0);
+  const discountPercent = body.discountPercent ? Number(body.discountPercent) : null;
+  const minOrderValue = Number(body.minOrderValue || 0);
+  const audience = text('audience') || 'all';
+  const effect = text('effect') || 'order';
+  const categoryLimit = text('categoryLimit') || 'Tất cả';
+  if (!/^[A-Z0-9_-]{2,32}$/.test(code) || !title || title.length > 120 || description.length > 1000
+    || !/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || Number.isNaN(Date.parse(validUntil))
+    || !Number.isSafeInteger(discountAmount) || discountAmount < 0 || (!discountAmount && !discountPercent)
+    || (discountPercent !== null && (!Number.isFinite(discountPercent) || discountPercent <= 0 || discountPercent > 100))
+    || !Number.isSafeInteger(minOrderValue) || minOrderValue < 0
+    || !['order', 'shipping'].includes(effect) || !['all', 'first_order', 'gold'].includes(audience)
+    || (categoryLimit !== 'Tất cả' && !repo.getCategoryBySlug(categoryLimit))) return null;
+  return { code, title, description, validUntil, discountAmount, discountPercent, minOrderValue, audience, effect,
+    categoryLimit, isActive: body.isActive === 'on' || body.isActive === true };
+}
+
 export function registerAdminRoutes(router) {
+  const checkLogin = createLoginCheck();
+  const loginTarget = (value) => {
+    const path = localTarget(value, '/admin');
+    return path === '/admin' || (path.startsWith('/admin/') && !path.startsWith('/admin/dang-nhap')) ? path : '/admin';
+  };
+
+  router.get('/admin/dang-nhap', (req, res) => {
+    const returnUrl = loginTarget(req.query.returnUrl);
+    if (req.user?.role === 'admin') return redirect(res, returnUrl);
+    sendHtml(res, renderAdminLogin({ returnUrl, changed: req.query.password === 'updated' }));
+  });
+
+  router.post('/admin/dang-nhap', (req, res) => {
+    const returnUrl = loginTarget(req.body?.returnUrl);
+    const { user, identifier, status, errorMessage } = checkLogin(req);
+    if (!user || user.role !== 'admin') return sendHtml(res, renderAdminLogin({
+      returnUrl, identifier, errorMessage: errorMessage || 'Tài khoản này không có quyền quản trị.',
+    }), status || 403);
+    const token = newSessionToken();
+    repo.deleteSession(req.sessionToken, 'admin');
+    repo.createSession(token, user.id, sessionExpiry(), 'admin');
+    repo.purgeExpiredSessions();
+    repo.logAudit({ userId: user.id, action: 'admin_login', entity: 'user', entityId: user.id });
+    res.setHeader('Set-Cookie', sessionCookie(token, false, usesSecureCookies(req), true));
+    redirect(res, returnUrl);
+  });
+
+  router.post('/admin/dang-xuat', guard((req, res) => {
+    repo.deleteSession(req.sessionToken, 'admin');
+    res.setHeader('Set-Cookie', clearSessionCookie(usesSecureCookies(req), true));
+    redirect(res, '/admin/dang-nhap', 303);
+  }));
+
+  router.get('/admin/doi-mat-khau', guard((req, res) => sendHtml(res, renderAdminPasswordChange())));
+  router.post('/admin/doi-mat-khau', guard((req, res) => {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    if (!validPassword(newPassword) || newPassword !== confirmPassword) {
+      return sendHtml(res, renderAdminPasswordChange('Mật khẩu mới cần 12–128 ký tự và phải khớp phần xác nhận.'), 400);
+    }
+    if (typeof currentPassword !== 'string' || currentPassword.length > 128
+      || !verifyPassword(currentPassword, repo.getUserPasswordHash(req.user.id))) {
+      return sendHtml(res, renderAdminPasswordChange('Mật khẩu hiện tại không đúng.'), 400);
+    }
+    repo.updateUserPassword(req.user.id, hashPassword(newPassword));
+    audit(req, 'change_password', 'user', req.user.id);
+    res.setHeader('Set-Cookie', clearSessionCookie(usesSecureCookies(req), true));
+    redirect(res, '/admin/dang-nhap?password=updated', 303);
+  }));
+
   /* ------------------------------------------------------------- dashboard */
 
   router.get('/admin', guard((req, res) => {
@@ -157,7 +231,11 @@ export function registerAdminRoutes(router) {
 
   router.post('/admin/san-pham/:id/nhap-kho', guard((req, res) => {
     const id = Number(req.params.id);
-    const delta = Number(req.body?.delta) || 0;
+    const delta = Number(req.body?.delta);
+    if (!Number.isSafeInteger(delta) || delta < 1 || delta > 1_000_000) {
+      return sendHtml(res, renderAdminInventory(repo.getAllProducts(), 'Số lượng nhập kho phải là số nguyên dương.'), 400);
+    }
+    if (!repo.getProductById(id)) return notFound(res);
     repo.adjustStock(id, delta);
     audit(req, 'adjust_stock', 'product', id, `${delta > 0 ? '+' : ''}${delta}`);
     redirect(res, '/admin/ton-kho');
@@ -250,11 +328,14 @@ export function registerAdminRoutes(router) {
 
   router.post('/admin/don-hang/trang-thai/:id', guard((req, res) => {
     const id = Number(req.params.id);
-    const status = (req.body?.status || '').trim();
-    if (repo.ORDER_STATUSES.includes(status)) {
-      repo.updateOrderStatus(id, status);
-      audit(req, 'update_status', 'order', id, status);
-    }
+    const status = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
+    if (!repo.ORDER_STATUSES.includes(status)) return sendJson(res, { error: 'Trạng thái không hợp lệ.' }, 400);
+    const order = repo.updateOrderStatus(id, status);
+    if (!order) return notFound(res);
+    if (order.status !== status) return sendHtml(res, renderAdminOrderDetail({
+      order, statuses: repo.ORDER_STATUSES, notice: 'Đơn đã kết thúc nên trạng thái được giữ nguyên.',
+    }), 409);
+    audit(req, 'update_status', 'order', id, status);
     redirect(res, `/admin/don-hang/chi-tiet/${id}?saved=1`);
   }));
 
@@ -270,7 +351,7 @@ export function registerAdminRoutes(router) {
     guard((req, res) => {
       const order = repo.getOrderById(Number(req.params.id));
       if (!order) return notFound(res);
-      sendHtml(res, renderAdminPrintSlip(order));
+      sendHtml(res, renderAdminPrintSlip(order, repo.getSettings()));
     }),
   );
 
@@ -288,20 +369,40 @@ export function registerAdminRoutes(router) {
       '/admin/customers/detail/:id'],
     guard((req, res) => {
       const user = repo.getUserById(Number(req.params.id));
-      const orders = repo.getOrders().filter((o) => !o.userId || (user && o.userId === user.id));
+      const orders = user ? repo.getUserOrders(user.id) : [];
       sendHtml(res, renderAdminCustomerDetail({ user, orders }));
     }),
   );
 
+  router.post('/admin/khach-hang/dat-lai-mat-khau/:id', guard((req, res) => {
+    const user = repo.getUserById(Number(req.params.id));
+    if (!user || user.role !== 'customer' || user.status !== 'active') return notFound(res);
+    const token = newSessionToken();
+    repo.createPasswordReset(user.id, token);
+    audit(req, 'issue_password_reset', 'user', user.id);
+    sendHtml(res, renderAdminCustomerDetail({
+      user, orders: repo.getUserOrders(user.id), resetLink: '/dat-lai-mat-khau?token=' + token,
+    }), 200, { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  }));
+
   router.post('/admin/khach-hang/khoa/:id', guard((req, res) => {
     const id = Number(req.params.id);
     const user = repo.getUserById(id);
-    if (user) {
+    if (user && user.id !== req.user.id) {
       const next = user.status === 'active' ? 'locked' : 'active';
       repo.setUserStatus(id, next);
       audit(req, 'set_status', 'user', id, next);
     }
     redirect(res, '/admin/khach-hang');
+  }));
+
+  router.post('/admin/khach-hang/hang/:id', guard((req, res) => {
+    const id = Number(req.params.id);
+    const tier = req.body?.customerTier;
+    if (!['standard', 'gold'].includes(tier)) return sendJson(res, { error: 'Hạng khách hàng không hợp lệ.' }, 400);
+    if (!repo.setCustomerTier(id, tier)) return notFound(res);
+    audit(req, 'update_tier', 'user', id, tier);
+    redirect(res, '/admin/khach-hang/' + id, 303);
   }));
 
   /* --------------------------------------------------------------- tồn kho */
@@ -312,31 +413,41 @@ export function registerAdminRoutes(router) {
 
   /* ------------------------------------------------------------- khuyến mãi */
 
+  const showCoupons = (res, { notice, error, editing } = {}, status = 200) => sendHtml(res, renderAdminCoupons({
+    coupons: repo.getCoupons(), categories: repo.getCategories(), notice, error, editing,
+  }), status);
+
   router.getAny(['/admin/khuyen-mai', '/admin/promotions'], guard((req, res) => {
-    sendHtml(res, renderAdminCoupons({
-      coupons: repo.getCoupons(),
-      notice: req.query.saved === '1' ? 'Đã lưu voucher!' : null,
-    }));
+    const editing = req.query.edit ? repo.getCouponById(Number(req.query.edit)) : null;
+    if (req.query.edit && !editing) return notFound(res);
+    return showCoupons(res, { editing, notice: req.query.saved === '1' ? 'Đã lưu voucher.' : '' });
   }));
 
   router.post('/admin/khuyen-mai/them-moi', guard((req, res) => {
-    const body = req.body || {};
-    if (!body.code?.trim() || !body.title?.trim()) return redirect(res, '/admin/khuyen-mai');
-
-    const coupon = repo.createCoupon(body);
+    const input = readCoupon(req.body || {});
+    if (!input) return showCoupons(res, { error: 'Vui lòng kiểm tra điều kiện, thời hạn và mức giảm.' }, 400);
+    if (repo.getCouponByCode(input.code)) return showCoupons(res, { error: 'Mã voucher đã tồn tại.' }, 409);
+    const coupon = repo.createCoupon(input);
     audit(req, 'create', 'coupon', coupon.id, coupon.code);
     redirect(res, '/admin/khuyen-mai?saved=1');
   }));
 
   router.post('/admin/khuyen-mai/chinh-sua/:id', guard((req, res) => {
     const id = Number(req.params.id);
-    repo.updateCoupon(id, req.body || {});
-    audit(req, 'update', 'coupon', id, req.body?.code);
+    const editing = repo.getCouponById(id);
+    if (!editing) return notFound(res);
+    const input = readCoupon(req.body || {});
+    if (!input) return showCoupons(res, { editing, error: 'Vui lòng kiểm tra điều kiện, thời hạn và mức giảm.' }, 400);
+    const duplicate = repo.getCouponByCode(input.code);
+    if (duplicate && duplicate.id !== id) return showCoupons(res, { editing, error: 'Mã voucher đã tồn tại.' }, 409);
+    repo.updateCoupon(id, input);
+    audit(req, 'update', 'coupon', id, input.code);
     redirect(res, '/admin/khuyen-mai?saved=1');
   }));
 
   router.post('/admin/khuyen-mai/xoa/:id', guard((req, res) => {
     const id = Number(req.params.id);
+    if (!repo.getCouponById(id)) return notFound(res);
     repo.deleteCoupon(id);
     audit(req, 'delete', 'coupon', id, null);
     redirect(res, '/admin/khuyen-mai?saved=1');
@@ -345,7 +456,6 @@ export function registerAdminRoutes(router) {
   router.getAny(['/admin/flash-sale', '/admin/promotions/flash-sale'], guard((req, res) => {
     sendHtml(res, renderAdminFlashSale({
       deals: repo.getHotDeals(),
-      countdown: repo.getDealCountdown(),
     }));
   }));
 
@@ -464,6 +574,7 @@ export function registerAdminRoutes(router) {
   router.post('/admin/phan-quyen/vai-tro/:id', guard((req, res) => {
     const id = Number(req.params.id);
     const role = req.body?.role === 'admin' ? 'admin' : 'customer';
+    if (id === req.user.id && role !== 'admin') return redirect(res, '/admin/phan-quyen');
     repo.setUserRole(id, role);
     audit(req, 'set_role', 'user', id, role);
     redirect(res, '/admin/phan-quyen?saved=1');

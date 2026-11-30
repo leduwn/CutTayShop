@@ -63,10 +63,15 @@
     const set = (sel, value) => {
       document.querySelectorAll(sel).forEach((el) => { el.textContent = value; });
     };
-    set('[data-cart-subtotal]', formatVnd(cart.subtotal));
-    set('[data-cart-total]', formatVnd(cart.subtotal));
-    set('[data-checkout-subtotal]', formatVnd(cart.subtotal));
-    set('[data-checkout-total]', formatVnd(cart.subtotal));
+    const subtotal = formatVnd(cart.subtotal);
+    const cartSubtotal = document.querySelector('[data-cart-subtotal]');
+    const couponFeedback = document.querySelector('[data-cart-coupon-feedback]');
+    if (couponFeedback && cartSubtotal.textContent !== subtotal) {
+      couponFeedback.textContent = '';
+      document.querySelector('.checkout-btn').href = '/thanh-toan';
+    }
+    set('[data-cart-summary-text]', `${cart.count} sản phẩm trong giỏ`);
+    set('[data-cart-subtotal]', subtotal);
   }
 
   async function refreshCart() {
@@ -130,6 +135,37 @@
   document.addEventListener('DOMContentLoaded', () => {
     refreshCart();
 
+    const couponForm = document.querySelector('[data-cart-coupon]');
+    couponForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = couponForm.elements.code.value.trim();
+      const button = couponForm.querySelector('button');
+      const feedback = couponForm.querySelector('[data-cart-coupon-feedback]');
+      const checkout = document.querySelector('.checkout-btn');
+      if (!code) {
+        feedback.textContent = 'Vui lòng nhập mã giảm giá.';
+        return;
+      }
+      button.disabled = true;
+      checkout.href = '/thanh-toan';
+      try {
+        const result = await api.post(couponForm.getAttribute('action'), { code });
+        const displayedSubtotal = document.querySelector('[data-cart-subtotal]').textContent;
+        if (result.success && displayedSubtotal !== formatVnd(result.subtotal)) {
+          feedback.textContent = 'Giỏ hàng đã thay đổi. Hãy kiểm tra lại mã.';
+        } else {
+          feedback.textContent = result.success
+            ? `Đã áp dụng ${result.code}, giảm ${formatVnd(result.discountAmount)}.`
+            : result.message || 'Mã giảm giá không hợp lệ.';
+          if (result.success) checkout.href = '/thanh-toan?coupon=' + encodeURIComponent(result.code);
+        }
+      } catch {
+        feedback.textContent = 'Chưa thể kiểm tra mã. Vui lòng thử lại.';
+      } finally {
+        button.disabled = false;
+      }
+    });
+
     // Nút thêm vào giỏ trên thẻ sản phẩm
     document.addEventListener('click', async (e) => {
       const cardBtn = e.target.closest('.product-card-add-btn');
@@ -138,7 +174,8 @@
         const id = card && Number(card.dataset.productId);
         if (id) {
           e.preventDefault();
-          await addToCart(id, 1);
+          const result = await addToCart(id, 1);
+          if (result.success && card.closest('.cart-recommended-grid')) window.location.reload();
         }
         return;
       }
@@ -157,7 +194,8 @@
         const id = Number(pdpAdd.dataset.productId);
         const qtyInput = document.querySelector('[data-stepper-input]');
         const qty = qtyInput ? Math.max(1, Number(qtyInput.value) || 1) : 1;
-        await addToCart(id, qty);
+        const variantId = Number(document.querySelector('.pdp-variant-pill.is-selected')?.dataset.variantId) || null;
+        await addToCart(id, qty, variantId);
         return;
       }
 
@@ -167,7 +205,8 @@
         const id = Number(buyNow.dataset.productId);
         const qtyInput = document.querySelector('[data-stepper-input]');
         const qty = qtyInput ? Math.max(1, Number(qtyInput.value) || 1) : 1;
-        const result = await addToCart(id, qty);
+        const variantId = Number(document.querySelector('.pdp-variant-pill.is-selected')?.dataset.variantId) || null;
+        const result = await addToCart(id, qty, variantId);
         if (result.success) window.location.href = '/thanh-toan';
         return;
       }
@@ -180,7 +219,10 @@
         const id = card && Number(card.dataset.productId);
         if (id) {
           const result = await toggleWishlist(id);
-          if (result.success) wishBtn.classList.toggle('active', result.added);
+          if (result.success) {
+            wishBtn.classList.toggle('active', result.added);
+            if (!result.added && location.pathname === '/yeu-thich') window.location.reload();
+          }
         }
       }
     });
@@ -198,9 +240,19 @@
         const input = card && card.querySelector('.qty-input');
         if (!itemId || !input) return;
 
-        const next = Math.max(1, Number(input.value) + (plus ? 1 : -1));
-        input.value = next;
-        await updateItem(itemId, next);
+        const next = Number(input.value) + (plus ? 1 : -1);
+        if (next < 1 || (plus && next > Number(input.max))) return;
+        const controls = card.querySelectorAll('button');
+        controls.forEach((control) => { control.disabled = true; });
+        try {
+          const result = await updateItem(itemId, next);
+          if (!result.success) throw new Error('Cart update failed');
+          input.value = result.cart.items.find((item) => item.id === itemId).quantity;
+        } catch {
+          toast('Chưa thể cập nhật số lượng. Vui lòng thử lại.', 'error');
+        } finally {
+          controls.forEach((control) => { control.disabled = false; });
+        }
         return;
       }
 
@@ -209,18 +261,17 @@
         if (!itemId) return;
 
         const card = remove.closest('.cart-item-card');
-        const result = await removeItem(itemId);
-
-        if (result.success && card) {
-          card.style.transition = 'all .25s ease';
-          card.style.opacity = '0';
-          card.style.transform = 'scale(.96)';
-          setTimeout(() => {
-            card.remove();
-            if (!document.querySelectorAll('.cart-item-card').length) window.location.reload();
-          }, 250);
+        remove.disabled = true;
+        try {
+          const result = await removeItem(itemId);
+          if (!result.success) throw new Error('Cart removal failed');
+          if (!result.cart.items.length) window.location.reload();
+          card?.remove();
+          toast('Đã xoá sản phẩm khỏi giỏ hàng');
+        } catch {
+          toast('Chưa thể xoá sản phẩm. Vui lòng thử lại.', 'error');
+          remove.disabled = false;
         }
-        toast('Đã xoá sản phẩm khỏi giỏ hàng');
       }
     });
   });
@@ -234,12 +285,5 @@
     toast,
     formatVnd,
 
-    /** Tương thích với homepage.js cũ: nhận object sản phẩm. */
-    addItem(product) {
-      const id = Number(product && product.id);
-      const qty = Number(product && product.quantity) || 1;
-      if (!id) return Promise.resolve({ success: false });
-      return addToCart(id, qty);
-    },
   };
 })(window);

@@ -1,4 +1,5 @@
 /** Định dạng số/ngày theo đúng culture mà bản ASP.NET dùng (en-US "N0" + dd/MM/yyyy). */
+import { randomBytes } from 'node:crypto';
 
 const NUM = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -79,10 +80,9 @@ export function removeDiacritics(text) {
     .normalize('NFC');
 }
 
-/** Sinh mã đơn hàng dạng CTS-2026-xxxxx giống CheckoutController. */
+/** Sinh mã đơn hàng cho đơn mới. */
 export function newOrderCode() {
-  const n = 10000 + Math.floor(Math.random() * 89999);
-  return `CTS-2026-${n}`;
+  return `CTS-${new Date().getUTCFullYear()}-${randomBytes(8).toString('hex').toUpperCase()}`;
 }
 
 /** Đếm ngược: trả về {hours, minutes, seconds} giống DealCountdown của C#. */

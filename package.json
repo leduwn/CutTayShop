@@ -11,6 +11,7 @@
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
     "db:reset": "node tools/reset-db.mjs",
+    "admin:setup": "node tools/setup-admin.mjs",
     "seed:extract": "node tools/extract-seed.mjs",
     "verify": "node tools/verify-routes.mjs",
     "check:svg": "node tools/check-svg.mjs"

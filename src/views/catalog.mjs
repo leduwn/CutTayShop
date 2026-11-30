@@ -115,7 +115,7 @@ ${images.map((img, i) => `          <button type="button" class="pdp-thumb-btn${
     ? `<div class="pdp-option-group">
           <label class="pdp-option-label">Lựa chọn phiên bản:</label>
           <div class="pdp-variants-list" role="radiogroup">
-${p.variants.map((v, i) => `            <button type="button" class="pdp-variant-pill${i === 0 ? ' is-selected' : ''}" data-variant-price="${v.price}" role="radio" aria-checked="${i === 0 ? 'true' : 'false'}">
+${p.variants.map((v, i) => `            <button type="button" class="pdp-variant-pill${i === 0 ? ' is-selected' : ''}" data-variant-id="${v.id}" data-variant-price="${v.price}" role="radio" aria-checked="${i === 0 ? 'true' : 'false'}">
               ${esc(v.name)}
             </button>`).join('\n')}
           </div>

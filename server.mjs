@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createRouter } from './src/http/router.mjs';
 import { serveStatic } from './src/http/static.mjs';
-import { parseQuery, parseForm, sendHtml, sendText } from './src/http/utils.mjs';
+import { parseQuery, parseForm, sendHtml, sendJson, sendText } from './src/http/utils.mjs';
 import { resolveSession } from './src/http/session.mjs';
 import { getDb } from './src/db.mjs';
 import * as repo from './src/repository.mjs';
@@ -30,7 +30,7 @@ const PORT = Number(process.env.PORT) || 5139;
 
 /* --------------------------------------------------------------- khởi tạo */
 
-getDb(); // tạo/nạp dữ liệu demo lần đầu
+getDb();
 
 const router = createRouter();
 const servePublic = serveStatic(PUBLIC_DIR);
@@ -81,14 +81,17 @@ async function handle(req, res) {
 
   // Chế độ bảo trì: chặn storefront (trừ admin và trang tĩnh)
   if (repo.getSetting('maintenance_mode', '0') === '1'
-      && !url.pathname.startsWith('/admin')
-      && !url.pathname.startsWith('/dang-nhap')
-      && !url.pathname.startsWith('/api/')
+      && url.pathname !== '/admin' && !url.pathname.startsWith('/admin/')
       && url.pathname !== '/bao-tri') {
+    if (url.pathname.startsWith('/api/')) return sendJson(res, { error: 'Cửa hàng đang bảo trì.' }, 503);
     return sendHtml(res, renderMaintenance(), 503);
   }
 
   if (req.method === 'POST') {
+    const origin = req.headers.origin;
+    if (req.headers['sec-fetch-site'] === 'cross-site' || (origin && !sameRequestOrigin(origin, url.host))) {
+      return sendText(res, 'Yêu cầu khác nguồn bị từ chối', 403);
+    }
     try {
       req.body = await parseForm(req);
     } catch {
@@ -101,6 +104,15 @@ async function handle(req, res) {
   } catch (err) {
     console.error(`[error] ${req.method} ${url.pathname}`, err);
     if (!res.headersSent) sendHtml(res, render500(), 500);
+  }
+}
+
+function sameRequestOrigin(origin, host) {
+  try {
+    const parsed = new URL(origin);
+    return ['http:', 'https:'].includes(parsed.protocol) && parsed.host === host;
+  } catch {
+    return false;
   }
 }
 

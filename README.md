@@ -7,7 +7,7 @@ Không framework, không ORM, không bundler — **0 dependency ngoài**.
   <img alt="Node.js" src="https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933?logo=node.js&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white">
   <img alt="Dependencies" src="https://img.shields.io/badge/dependencies-0-brightgreen">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-127%20passing-success">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-132%20passing-success">
 </p>
 
 ---
@@ -16,7 +16,7 @@ Không framework, không ORM, không bundler — **0 dependency ngoài**.
 
 - [Tính năng](#tính-năng)
 - [Khởi chạy nhanh](#khởi-chạy-nhanh)
-- [Tài khoản demo](#tài-khoản-demo)
+- [Tài khoản quản trị](#tài-khoản-quản-trị)
 - [Kiến trúc](#kiến-trúc)
 - [Cơ sở dữ liệu](#cơ-sở-dữ-liệu)
 - [Cổng quản trị](#cổng-quản-trị)
@@ -30,17 +30,17 @@ Không framework, không ORM, không bundler — **0 dependency ngoài**.
 ## Tính năng
 
 ### Storefront
-- **Trang chủ** — hero editorial nhiều lớp, 10 danh mục pastel, flash sale đếm ngược, sản phẩm nổi bật, hàng mới về
+- **Trang chủ** — hero editorial nhiều lớp, 10 danh mục pastel, ưu đãi, sản phẩm nổi bật, hàng mới về
 - **Catalog (PLP)** — lọc theo danh mục / thương hiệu / khoảng giá / đánh giá / tồn kho / giảm giá, 5 kiểu sắp xếp, phân trang
 - **Chi tiết sản phẩm (PDP)** — gallery nhiều ảnh, biến thể, thông số kỹ thuật, đánh giá, sản phẩm liên quan
 - **Tìm kiếm không dấu** — `"tai nghe"` khớp `"Tai nghe chụp tai..."`, dropdown gợi ý trực tiếp
 - **Giỏ hàng bền vững** — lưu trong SQLite, gộp giỏ khách vào tài khoản khi đăng nhập
-- **Thanh toán** — COD / VietQR, phí ship theo phương thức, trừ tồn kho tự động
+- **Thanh toán** — COD, kiểm tra voucher và tồn kho khi ghi đơn
 - **Tra cứu vận đơn** — timeline tiến trình giao hàng
 - **Yêu thích, so sánh, blog, 11 trang chính sách**
 
 ### Cổng khách hàng
-Bảng điều khiển, hồ sơ, sổ địa chỉ, lịch sử đơn, chi tiết đơn, hội viên CutTayShop+, ví voucher, đổi mật khẩu, đánh giá sản phẩm.
+Bảng điều khiển, hồ sơ, sổ địa chỉ, lịch sử đơn, chi tiết đơn, voucher đang có hiệu lực, đổi mật khẩu, đánh giá sản phẩm.
 
 ### Cổng quản trị
 CRUD đầy đủ cho sản phẩm, danh mục, đơn hàng, tồn kho, voucher, banner, blog, đánh giá, khách hàng, phân quyền, cài đặt — kèm nhật ký thao tác.
@@ -67,7 +67,7 @@ Mở http://localhost:5139
 
 Đổi cổng: `PORT=3000 node server.mjs`
 
-Lần chạy đầu tự tạo `data/cuttayshop.db` và nạp dữ liệu mẫu (32 sản phẩm, 10 danh mục, 3 bài blog, 4 voucher, 3 đơn hàng).
+Lần chạy đầu tự tạo `data/cuttayshop.db` và nạp danh mục ban đầu gồm 32 sản phẩm, 10 danh mục, 3 bài blog và 4 voucher. Khách đăng ký tại `/dang-ky`. Quản trị viên được cấp qua lệnh riêng.
 
 ### Trợ lý CutTay AI
 
@@ -79,21 +79,24 @@ Trên website, mở **Hỏi CutTay AI** để nhập câu hỏi hoặc chọn m�
 
 ```bash
 npm run dev          # chạy với --watch (tự khởi động lại khi sửa)
-npm run verify       # 127 kiểm thử: routes + API + phân quyền + assets
-npm run db:reset     # xoá database, nạp lại dữ liệu mẫu
+npm run verify       # chạy với database kiểm thử và tài khoản quản trị kiểm thử
+npm run db:reset     # xoá database hiện tại và khởi tạo lại danh mục
 npm run check:svg    # kiểm tra tính hợp lệ XML của các file SVG
 ```
 
 ---
 
-## Tài khoản demo
+## Tài khoản quản trị
 
-| Vai trò | Email | Mật khẩu | Truy cập |
-|---|---|---|---|
-| Quản trị viên | `admin@cuttayshop.vn` | `admin123456` | `/admin` |
-| Khách hàng | `nguyenvanan@gmail.com` | `demo123456` | `/tai-khoan` |
+Tạo hoặc cấp lại mật khẩu quản trị bằng lệnh dưới đây. Chọn một file mới ngoài repo để lưu mật khẩu được sinh ngẫu nhiên.
 
-Mật khẩu băm bằng **scrypt**, phiên lưu bảng `sessions` với cookie `HttpOnly`.
+```powershell
+npm run admin:setup -- admin@example.com 'C:/path/ngoai-repo/admin-login.txt'
+```
+
+Quản trị viên đăng nhập tại `/admin/dang-nhap` và có phiên riêng chỉ dùng dưới `/admin`. Khách hàng đăng nhập tại `/dang-nhap`. Khi cấp lại mật khẩu cho admin có sẵn, thêm `--rotate` và chỉ định một file mới. Phiên cũ sẽ bị thu hồi.
+
+Khách có thể đổi mật khẩu sau khi đăng nhập. Với yêu cầu quên mật khẩu, quản trị viên xác minh người yêu cầu, rồi tạo liên kết dùng một lần trong hồ sơ khách hàng. Liên kết hết hạn sau 30 phút và được quản trị viên chuyển qua kênh đã xác minh.
 
 ### Bản đồ URL
 
@@ -179,14 +182,14 @@ flowchart LR
 
 ## Cơ sở dữ liệu
 
-**23 bảng**, quan hệ đầy đủ với `FOREIGN KEY ... ON DELETE CASCADE`.
+Dữ liệu ứng dụng nằm trong SQLite.
 
 | Nhóm | Bảng |
 |---|---|
 | Danh mục | `categories`, `products`, `product_images`, `product_specs`, `product_variants`, `product_reviews`, `product_related` |
 | Nội dung | `blog_posts`, `blog_tags`, `blog_related_products`, `promo_banners`, `trust_benefits` |
 | Bán hàng | `orders`, `order_items`, `order_tracking_steps`, `coupons` |
-| Người dùng | `users`, `sessions`, `addresses` |
+| Người dùng | `users`, `sessions`, `password_resets`, `addresses` |
 | Tương tác | `carts`, `cart_items`, `wishlist`, `contact_messages` |
 | Hệ thống | `settings`, `audit_log` |
 
@@ -205,7 +208,7 @@ flowchart LR
 ### Migration tự động
 
 `COLUMN_MIGRATIONS` trong `src/db.mjs` kiểm tra `PRAGMA table_info` và thêm cột còn thiếu.
-Database tạo từ phiên bản trước vẫn nâng cấp được mà không mất dữ liệu.
+Khi nâng cấp, mật khẩu mặc định cũ bị vô hiệu hóa. Đơn mẫu cũ được lưu trữ riêng về mặt hiển thị và loại khỏi báo cáo.
 
 ---
 
@@ -219,7 +222,7 @@ Mọi route `/admin/*` đều qua `guard()` — yêu cầu `role = 'admin'`.
 | Danh mục | Thêm, sửa, xoá (chặn xoá nếu còn sản phẩm) |
 | Đơn hàng | Đổi trạng thái (ghi thêm bước vận đơn), lưu mã vận đơn, in phiếu |
 | Tồn kho | Nhập thêm số lượng trực tiếp |
-| Voucher | Tạo, sửa, xoá |
+| Voucher | Tạo, sửa, tắt hoặc xoá. Có điều kiện đơn đầu tiên, hạng Vàng, danh mục và giảm riêng phí vận chuyển |
 | Banner CMS | Thêm, sửa, xoá |
 | Blog | Đăng bài, sửa, xoá |
 | Đánh giá | Duyệt / ẩn / xoá (tự tính lại điểm sản phẩm) |
@@ -229,7 +232,7 @@ Mọi route `/admin/*` đều qua `guard()` — yêu cầu `role = 'admin'`.
 | Cài đặt | Hotline, phí ship, ngưỡng freeship, **chế độ bảo trì** |
 | Nhật ký | 200 thao tác gần nhất |
 
-**Chế độ bảo trì:** bật trong Cài đặt → storefront trả 503, admin vẫn truy cập được.
+**Chế độ bảo trì** bật trong Cài đặt. Cửa hàng và API cửa hàng trả 503, cổng quản trị vẫn truy cập được.
 
 ---
 
@@ -260,31 +263,31 @@ npm run verify
 ```
 
 ```
-KẾT QUẢ: 127 đạt / 0 lỗi / 127 tổng
+KẾT QUẢ: 132 đạt / 0 lỗi / 132 tổng
 ```
 
 Bộ kiểm thử bao gồm:
 
 - **47 route công khai** — storefront, blog, chính sách, trang lỗi
-- **9 route khách hàng** — yêu cầu đăng nhập
+- **12 route khách hàng** — yêu cầu đăng nhập
 - **43 route quản trị** — yêu cầu quyền admin (gồm alias VN + EN)
 - **3 test phân quyền** — chưa đăng nhập → 302, khách thường → 403, sai mật khẩu → 401
 - **11 test API** — giỏ hàng, voucher, wishlist, tìm kiếm, AI
 - **14 tài nguyên tĩnh** — CSS, JS, ảnh
 
-Script tự đăng nhập bằng tài khoản demo để kiểm tra cổng được bảo vệ.
+Khởi động app trên một bản sao kiểm thử có database riêng. Cấp một admin kiểm thử và truyền email, mật khẩu qua `CUTTAY_VERIFY_ADMIN_EMAIL` và `CUTTAY_VERIFY_ADMIN_PASSWORD`. Script sẽ tạo khách kiểm thử và đặt một đơn COD.
 
 ---
 
 ## Bảo mật
 
-Đây là ứng dụng demo (không thanh toán thật), nhưng phần xác thực là thật:
+Thanh toán trên hệ thống dùng COD. Quản trị viên cập nhật trạng thái giao hàng.
 
 - Mật khẩu băm **scrypt** với salt ngẫu nhiên 16 byte
 - So sánh bằng `timingSafeEqual` (chống timing attack)
-- Cookie phiên `HttpOnly` + `SameSite=Lax`, hạn 7 ngày
+- Cookie phiên `HttpOnly` + `SameSite=Lax`. Bật `CUTTAY_SECURE_COOKIES=1` khi phục vụ qua HTTPS. Phiên thường hết hạn sau 12 giờ, tùy chọn ghi nhớ có hạn 7 ngày
 - Phiên hết hạn được dọn tự động mỗi lần đăng nhập
-- Mọi giá trị chèn vào HTML đều qua `esc()`
+- Các giá trị từ người dùng trong form tài khoản và xác nhận đơn được escape khi hiển thị
 - Chặn path traversal khi phục vụ file tĩnh
 
 > **Lưu ý:** `contentHtml` của blog và `iconSvg` được render thô (không escape) vì là nội dung do admin nhập. Trong môi trường production thật cần sanitize hoặc dùng CSP.

@@ -1,5 +1,5 @@
 /** Giỏ hàng, thanh toán, xác nhận đơn, tra cứu vận đơn, khuyến mãi. */
-import { esc, n0, vnd, dmy, dmyhm, d2, isoRoundTrip, countdownParts } from '../format.mjs';
+import { esc, n0, vnd, dmy, dmyhm } from '../format.mjs';
 import { layout, breadcrumb, productCard, pageHeaderEditorial, emptyState } from './partials.mjs';
 
 /* --------------------------------------------------------------- giỏ hàng */
@@ -7,6 +7,8 @@ import { layout, breadcrumb, productCard, pageHeaderEditorial, emptyState } from
 export function renderCart(model) {
   const suggestions = model.suggestedProducts.slice(0, 4);
   const cart = model.cart || { items: [], subtotal: 0, count: 0 };
+  const coupon = model.coupon;
+  const checkout = coupon?.success ? '/thanh-toan?coupon=' + encodeURIComponent(coupon.code) : '/thanh-toan';
 
   const itemRows = cart.items.length
     ? cart.items.map((it) => `
@@ -16,7 +18,7 @@ export function renderCart(model) {
           </div>
           <div class="cart-item-info">
             <div class="cart-item-brand">${esc(it.brand || '')}</div>
-            <h3 class="cart-item-title"><a href="/san-pham/${esc(it.slug)}">${esc(it.name)}</a></h3>
+            <h2 class="cart-item-title"><a href="/san-pham/${esc(it.slug)}">${esc(it.name)}</a></h2>
             ${it.variantName ? `<div class="cart-item-variant">Biến thể: ${esc(it.variantName)}</div>` : ''}
             <div class="cart-item-price-row">
               <span class="cart-item-price">${n0(it.unitPrice)} ₫</span>
@@ -26,7 +28,7 @@ export function renderCart(model) {
           <div class="cart-item-actions">
             <div class="qty-stepper">
               <button type="button" class="qty-btn" data-qty-minus data-item-id="${it.id}" aria-label="Giảm số lượng">-</button>
-              <input type="number" class="qty-input" value="${it.quantity}" min="1" max="${it.totalStock || 99}" readonly />
+              <input type="number" class="qty-input" value="${it.quantity}" min="1" max="${it.totalStock || 99}" aria-label="Số lượng" readonly />
               <button type="button" class="qty-btn" data-qty-plus data-item-id="${it.id}" aria-label="Tăng số lượng">+</button>
             </div>
             <button type="button" class="btn-remove-item" data-remove-item="${it.id}" aria-label="Xóa sản phẩm">
@@ -38,56 +40,35 @@ export function renderCart(model) {
             </button>
           </div>
         </div>`).join('')
-    : `<div class="catalog-empty-state" style="padding: 48px 24px;">
-        <div class="empty-state-icon">
+    : `<div class="cart-empty-state">
+        <div class="cart-empty-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="9" cy="21" r="1"></circle>
             <circle cx="20" cy="21" r="1"></circle>
             <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
           </svg>
         </div>
-        <h3 class="empty-state-title">Giỏ hàng đang trống</h3>
-        <p class="empty-state-desc">Hãy thêm vài sản phẩm bạn thích để bắt đầu mua sắm.</p>
+        <h2>Giỏ hàng đang trống</h2>
         <a href="/san-pham" class="btn-pill btn-pill-primary">
           <span>Khám phá sản phẩm</span>
           <span aria-hidden="true">→</span>
         </a>
       </div>`;
 
-  const body = `<div class="container-custom" style="padding-top: 32px; padding-bottom: 80px;">
+  const body = `<div class="container-custom cart-page">
   <div class="cart-header-title">
-    <h1 class="page-title" style="margin-bottom: 8px;">Giỏ hàng của bạn</h1>
-    <p class="text-muted" data-cart-summary-text>${cart.count} sản phẩm trong giỏ — kiểm tra và áp dụng voucher ưu đãi</p>
+    <h1 class="page-title">Giỏ hàng của bạn</h1>
+    ${cart.count ? `<p data-cart-summary-text>${cart.count} sản phẩm trong giỏ</p>` : ''}
   </div>
 
-  <div class="cart-layout-grid" style="margin-top: 24px;">
-    <div class="cart-main-col">
-      <div id="cart-items-container" data-cart-list>
+  <div class="cart-layout-grid${cart.items.length ? '' : ' is-empty'}">
+    <div id="cart-items-container" class="cart-main-col" data-cart-list>
 ${itemRows}
-      </div>
-
-      <div class="freeship-progress-card" style="margin-top: 24px;">
-        <div class="progress-title-row">
-          <span>🎉 Bạn đã đủ điều kiện nhận <strong>Miễn phí vận chuyển</strong>!</span>
-          <span class="progress-percent">100%</span>
-        </div>
-        <div class="progress-bar-track">
-          <div class="progress-bar-fill" style="width: 100%;"></div>
-        </div>
-      </div>
     </div>
 
-    <div class="cart-sidebar-col">
+    ${cart.items.length ? `<aside class="cart-sidebar-col" aria-labelledby="cart-summary-title">
       <div class="cart-summary-card">
-        <h2 class="summary-card-title">Tóm tắt đơn hàng</h2>
-
-        <div class="summary-coupon-box">
-          <div class="coupon-input-group">
-            <input type="text" class="coupon-field" id="cart-coupon-input" placeholder="Mã giảm giá (ví dụ: CUTTAYNEW)" />
-            <button type="button" class="btn-apply-coupon" id="btn-apply-coupon">Áp dụng</button>
-          </div>
-          <div class="coupon-feedback" id="coupon-feedback" style="display: none;"></div>
-        </div>
+        <h2 class="summary-card-title" id="cart-summary-title">Tóm tắt đơn hàng</h2>
 
         <div class="summary-rows-group">
           <div class="summary-row">
@@ -96,233 +77,92 @@ ${itemRows}
           </div>
           <div class="summary-row">
             <span class="summary-label">Phí vận chuyển:</span>
-            <span class="summary-val text-success" data-cart-shipping>Miễn phí</span>
-          </div>
-          <div class="summary-row" id="row-discount" style="display: none;">
-            <span class="summary-label">Giảm giá voucher:</span>
-            <span class="summary-val text-danger" data-cart-discount>-20.000 ₫</span>
-          </div>
-          <div class="summary-divider"></div>
-          <div class="summary-row total-row">
-            <span class="total-label">Tổng thanh toán:</span>
-            <div class="total-val-box">
-              <span class="total-val" data-cart-total>${n0(cart.subtotal)} ₫</span>
-              <span class="vat-note">(Đã bao gồm VAT)</span>
-            </div>
+            <span class="summary-val" data-cart-shipping>Tính khi thanh toán</span>
           </div>
         </div>
 
-        <a href="/thanh-toan" class="btn-pill btn-pill-primary btn-block btn-pill-lg checkout-btn">
+        <form class="summary-coupon-box" method="post" action="/api/v1/cart/apply-coupon" data-cart-coupon>
+          <label for="cart-coupon-input">Mã giảm giá</label>
+          <div class="coupon-input-group">
+            <input type="text" class="coupon-field" id="cart-coupon-input" name="code" value="${esc(model.couponCode || '')}" placeholder="Nhập mã giảm giá" maxlength="64" required />
+            <button type="submit" class="btn-apply-coupon">Áp dụng</button>
+          </div>
+          <p class="coupon-feedback" role="status" data-cart-coupon-feedback>${coupon?.success
+            ? `Đã chọn ${esc(coupon.code)}, giảm ${n0(coupon.discountAmount)} ₫.`
+            : esc(coupon?.message || '')}</p>
+        </form>
+
+        <a href="${esc(checkout)}" class="btn-pill btn-pill-primary btn-pill-lg checkout-btn">
           Tiến hành thanh toán →
         </a>
-
-        <div class="summary-trust-perks">
-          <div class="perk-item">
-            <span class="perk-icon">🛡️</span>
-            <span>Bảo hành chính hãng 100%</span>
-          </div>
-          <div class="perk-item">
-            <span class="perk-icon">🔄</span>
-            <span>Đổi trả 7 ngày miễn phí</span>
-          </div>
-        </div>
       </div>
-    </div>
+    </aside>` : ''}
   </div>
 
-  <div class="cart-recommended-section" style="margin-top: 64px;">
-    <h2 class="section-title">Có thể bạn cũng thích</h2>
-    <div class="product-grid" style="margin-top: 24px;">
+  ${suggestions.length ? `<section class="cart-recommended-section" aria-labelledby="cart-recommended-title">
+    <h2 class="section-title" id="cart-recommended-title">Có thể bạn cũng thích</h2>
+    <div class="cart-recommended-grid">
 ${suggestions.map((p) => `      ${productCard(p)}`).join('\n')}
     </div>
-  </div>
+  </section>` : ''}
 </div>`;
 
-  return layout({ title: 'Giỏ Hàng Mua Sắm — CutTayShop', body });
+  return layout({ title: 'Giỏ Hàng Mua Sắm — CutTayShop', body, active: 'cart' });
 }
 
 /* --------------------------------------------------------------- thanh toán */
 
-export function renderCheckout(model = {}) {
-  const cart = model.cart || { items: [], subtotal: 0, count: 0 };
-  const user = model.user || null;
-
-  const itemRows = cart.items.length
-    ? cart.items.map((it) => `
-          <div class="checkout-item-row">
-            <img src="${esc(it.imageUrl)}" alt="${esc(it.name)}" class="item-thumb" width="60" height="60" />
-            <div class="item-meta">
-              <div class="item-name">${esc(it.name)}</div>
-              <div class="item-variant">${esc(it.variantName || 'Mặc định')} × ${it.quantity}</div>
-            </div>
-            <div class="item-price">${n0(it.lineTotal)} ₫</div>
-          </div>`).join('')
-    : `<p class="text-muted" style="padding: 12px 0;">Giỏ hàng trống — <a href="/san-pham">chọn sản phẩm</a> trước khi thanh toán.</p>`;
-
-  const body = `<div class="container-custom" style="padding-top: 32px; padding-bottom: 80px;">
-  <div class="demo-notice-alert" role="alert">
-    <div class="alert-icon">ℹ️</div>
-    <div class="alert-body">
-      <strong>Chế độ Mô phỏng (Demo Mode):</strong> Quy trình thanh toán nhằm kiểm thử giao diện và hành vi trải nghiệm. Hệ thống <strong>không thu thập thông tin thẻ tín dụng</strong> và không phát sinh bất kỳ giao dịch trừ tiền thực tế nào.
+export function renderCheckout({ cart, user, fields = {}, couponCode = '', shippingFee = 0, discount = 0, error = '', savedAddress } = {}) {
+  const itemRows = cart.items.map((item) => `<div class="checkout-item-row">
+    <img src="${esc(item.imageUrl)}" alt="" class="item-thumb" width="60" height="60" />
+    <div class="item-meta">
+      <div class="item-name">${esc(item.name)}</div>
+      <div class="item-variant">${esc(item.variantName || 'Mặc định')} × ${item.quantity}</div>
     </div>
-  </div>
+    <div class="item-price">${n0(item.lineTotal)} ₫</div>
+  </div>`).join('');
 
-  <div class="checkout-header-title" style="margin-top: 24px;">
-    <h1 class="page-title">Xác nhận thông tin giao hàng &amp; thanh toán</h1>
-  </div>
-
-  <form action="/thanh-toan" method="post" id="checkout-form" class="checkout-form-grid" style="margin-top: 24px;">
-    <div class="checkout-left-col">
+  const body = `<div class="container-custom" style="padding-block: 32px 64px;">
+    <h1 class="page-title">Xác nhận đơn hàng</h1>
+    ${error ? `<div class="alert alert-warning" role="alert">${esc(error)}${couponCode ? ' <a href="/thanh-toan">Bỏ mã giảm giá</a>' : ''}</div>` : ''}
+    ${cart.items.length ? `<form action="/thanh-toan" method="post" class="checkout-form-grid" style="margin-top: 24px;">
+      <input type="hidden" name="couponCode" value="${esc(couponCode)}" />
+      <input type="hidden" name="paymentMethod" value="cod" />
       <section class="checkout-card-section">
-        <h2 class="checkout-section-title">
-          <span class="step-num">1</span> Thông tin người nhận
-        </h2>
+        <h2 class="checkout-section-title">Thông tin nhận hàng</h2>
         <div class="form-row-2">
-          <div class="form-group">
-            <label class="form-label">Họ và tên <span class="required">*</span></label>
-            <input name="fullName" class="form-control" placeholder="Ví dụ: Nguyễn Văn An" value="${esc(user ? user.fullName : 'Nguyễn Văn An')}" required />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Số điện thoại <span class="required">*</span></label>
-            <input name="phoneNumber" class="form-control" placeholder="Ví dụ: 0988 123 456" value="${esc(user ? user.phoneNumber : '0988 123 456')}" required />
-          </div>
-        </div>
-
-        <div class="form-group" style="margin-top: 16px;">
-          <label class="form-label">Địa chỉ Email (để nhận hóa đơn &amp; mã tra cứu)</label>
-          <input name="email" class="form-control" type="email" placeholder="Ví dụ: an.nguyen@example.com" value="${esc(user ? user.email : 'an.nguyen@example.com')}" />
-        </div>
-      </section>
-
-      <section class="checkout-card-section" style="margin-top: 24px;">
-        <h2 class="checkout-section-title">
-          <span class="step-num">2</span> Địa chỉ nhận hàng
-        </h2>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label class="form-label">Tỉnh / Thành phố <span class="required">*</span></label>
-            <select name="city" class="form-control" required>
-              <option value="Hà Nội" selected>Hà Nội</option>
-              <option value="TP. Hồ Chí Minh">TP. Hồ Chí Minh</option>
-              <option value="Đà Nẵng">Đà Nẵng</option>
-              <option value="Hải Phòng">Hải Phòng</option>
-              <option value="Cần Thơ">Cần Thơ</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Quận / Huyện <span class="required">*</span></label>
-            <input name="district" class="form-control" placeholder="Ví dụ: Quận Hai Bà Trưng" value="Quận Hai Bà Trưng" required />
-          </div>
-        </div>
-
-        <div class="form-group" style="margin-top: 16px;">
-          <label class="form-label">Số nhà, tên đường, phường/xã <span class="required">*</span></label>
-          <input name="address" class="form-control" placeholder="Ví dụ: Số 18, ngõ 45 phố Nguyễn Đình Chiểu" value="Số 18, ngõ 45 phố Nguyễn Đình Chiểu" required />
-        </div>
-
-        <div class="form-group" style="margin-top: 16px;">
-          <label class="form-label">Ghi chú cho shipper (tùy chọn)</label>
-          <textarea name="note" class="form-control" rows="2" placeholder="Ví dụ: Gọi điện trước khi giao hàng..."></textarea>
-        </div>
-      </section>
-
-      <section class="checkout-card-section" style="margin-top: 24px;">
-        <h2 class="checkout-section-title">
-          <span class="step-num">3</span> Phương thức vận chuyển
-        </h2>
-        <div class="radio-options-group">
-          <label class="radio-card selected">
-            <input type="radio" name="shippingMethod" value="standard" checked />
-            <div class="radio-card-content">
-              <div class="radio-card-header">
-                <strong>Giao hàng Tiêu Chuẩn (2-3 ngày)</strong>
-                <span class="price-pill">30.000 ₫</span>
-              </div>
-              <p class="radio-card-desc">Giao hàng tận nơi toàn quốc qua đối tác vận chuyển uy tín.</p>
-            </div>
+          <label class="form-group">Tên người nhận
+            <input name="fullName" class="form-control" autocomplete="name" maxlength="120" value="${esc(fields.fullName ?? savedAddress?.receiverName ?? user.fullName)}" required />
           </label>
-
-          <label class="radio-card">
-            <input type="radio" name="shippingMethod" value="express" />
-            <div class="radio-card-content">
-              <div class="radio-card-header">
-                <strong>Giao hàng Hỏa Tốc 2H (Nội thành)</strong>
-                <span class="price-pill">45.000 ₫</span>
-              </div>
-              <p class="radio-card-desc">Áp dụng đơn nội thành Hà Nội &amp; TP.HCM, nhận hàng trong 120 phút.</p>
-            </div>
+          <label class="form-group">Điện thoại
+            <input name="phoneNumber" type="tel" class="form-control" autocomplete="tel" maxlength="25" value="${esc(fields.phoneNumber ?? savedAddress?.phoneNumber ?? user.phoneNumber)}" required />
           </label>
         </div>
+        <label class="form-group" style="margin-top: 16px;">Địa chỉ giao hàng đầy đủ
+          <input name="address" class="form-control" autocomplete="street-address" maxlength="300" value="${esc(fields.address ?? savedAddress?.fullAddress ?? '')}" required />
+        </label>
+        <label class="form-group" style="margin-top: 16px;">Ghi chú giao hàng (tùy chọn)
+          <textarea name="note" class="form-control" rows="2" maxlength="500">${esc(fields.note || '')}</textarea>
+        </label>
+        <p style="margin-top: 16px;">Giao hàng tiêu chuẩn · Thanh toán khi nhận hàng (COD)</p>
       </section>
-
-      <section class="checkout-card-section" style="margin-top: 24px;">
-        <h2 class="checkout-section-title">
-          <span class="step-num">4</span> Phương thức thanh toán (Demo)
-        </h2>
-        <div class="radio-options-group">
-          <label class="radio-card selected">
-            <input type="radio" name="paymentMethod" value="cod" checked />
-            <div class="radio-card-content">
-              <div class="radio-card-header">
-                <strong>Thanh toán khi nhận hàng (COD)</strong>
-                <span class="badge-capsule badge-mint">Khuyên dùng</span>
-              </div>
-              <p class="radio-card-desc">Nhận hàng, kiểm tra sản phẩm rồi mới thanh toán tiền mặt cho shipper.</p>
-            </div>
-          </label>
-
-          <label class="radio-card">
-            <input type="radio" name="paymentMethod" value="vietqr" />
-            <div class="radio-card-content">
-              <div class="radio-card-header">
-                <strong>Chuyển khoản VietQR Demo</strong>
-                <span class="badge-capsule badge-sky">Nhanh chóng</span>
-              </div>
-              <p class="radio-card-desc">Quét mã QR qua app ngân hàng hoặc ví điện tử (chế độ demo thử nghiệm).</p>
-            </div>
-          </label>
-        </div>
-      </section>
-    </div>
-
-    <div class="checkout-right-col">
-      <div class="checkout-summary-card">
-        <h2 class="summary-card-title">Đơn hàng của bạn (${cart.count} món)</h2>
-
-        <div class="order-items-preview" data-checkout-items>
-${itemRows}
-        </div>
-
+      <section class="checkout-summary-card">
+        <h2 class="summary-card-title">Đơn hàng của bạn</h2>
+        <div class="order-items-preview">${itemRows}</div>
         <div class="summary-rows-group" style="margin-top: 20px;">
-          <div class="summary-row">
-            <span>Tạm tính:</span>
-            <span data-checkout-subtotal>${n0(cart.subtotal)} ₫</span>
-          </div>
-          <div class="summary-row">
-            <span>Phí vận chuyển:</span>
-            <span class="text-success" data-checkout-shipping>Miễn phí</span>
-          </div>
+          <div class="summary-row"><span>Tạm tính</span><span>${n0(cart.subtotal)} ₫</span></div>
+          <div class="summary-row"><span>Phí vận chuyển</span><span>${shippingFee ? n0(shippingFee) + ' ₫' : 'Miễn phí'}</span></div>
+          ${discount ? `<div class="summary-row"><span>Mã ${esc(couponCode)}</span><span>−${n0(discount)} ₫</span></div>` : ''}
           <div class="summary-divider"></div>
-          <div class="summary-row total-row">
-            <span class="total-label">Tổng thanh toán:</span>
-            <span class="total-val" data-checkout-total>${n0(cart.subtotal)} ₫</span>
-          </div>
+          <div class="summary-row total-row"><span>Trả khi nhận hàng</span><span class="total-val">${n0(cart.subtotal + shippingFee - discount)} ₫</span></div>
         </div>
-
-        <button type="submit" class="btn-pill btn-pill-primary btn-block btn-pill-lg" style="margin-top: 24px;"${cart.items.length ? '' : ' disabled'}>
-          Hoàn tất đặt hàng (Demo) →
-        </button>
-
-        <p class="checkout-terms-note">
-          Bằng việc nhấn đặt hàng, bạn đồng ý với <a href="/chinh-sach/dieu-khoan">Điều khoản dịch vụ</a> và <a href="/chinh-sach/bao-mat">Chính sách bảo mật</a> của CutTayShop.
-        </p>
-      </div>
-    </div>
-  </form>
-</div>`;
-
+        <button type="submit" class="btn-pill btn-pill-primary btn-pill-lg" style="margin-top: 20px; width: 100%;">Đặt hàng</button>
+      </section>
+    </form>` : `<p style="margin-top: 24px;">Giỏ hàng đang trống. <a href="/san-pham">Khám phá sản phẩm</a></p>`}
+  </div>`;
   return layout({ title: 'Thanh Toán Đơn Hàng — CutTayShop', body });
 }
+
 
 /* ---------------------------------------------------------- đặt hàng thành công */
 
@@ -339,13 +179,9 @@ export function renderOrderSuccess(model) {
       </svg>
     </div>
 
-    <div class="badge-capsule badge-peach" style="margin-top: 16px;">
-      ⚠️ Đơn hàng mô phỏng — Chưa phát sinh giao dịch tài chính
-    </div>
-
     <h1 class="success-title" style="margin-top: 16px;">Cảm ơn bạn đã đặt hàng!</h1>
     <p class="success-desc">
-      Mã đơn hàng của bạn là <strong class="order-code-highlight">${esc(o.orderCode)}</strong>. Hệ thống CutTayShop đã ghi nhận và gửi thông tin xác nhận tới email <strong>${esc(o.email || 'email đã đăng ký')}</strong>.
+      Mã đơn hàng của bạn là <strong class="order-code-highlight">${esc(o.orderCode)}</strong>. Bạn có thể theo dõi đơn trong tài khoản.
     </p>
 
     <div class="receipt-summary-box">
@@ -385,7 +221,7 @@ export function renderOrderSuccess(model) {
 
   <div style="margin-top: 64px;">
     <h2 class="section-title">Gợi ý sản phẩm cho bạn</h2>
-    <div class="product-grid" style="margin-top: 24px;">
+    <div class="cart-recommended-grid">
 ${recommended.map((p) => `      ${productCard(p)}`).join('\n')}
     </div>
   </div>
@@ -402,7 +238,7 @@ export function renderTracking(model) {
           <input type="text"
                  name="queryCode"
                  class="tracking-input"
-                 placeholder="Nhập mã đơn (ví dụ: CTS-2026-88910 hoặc SĐT: 0988 123 456)..."
+                 placeholder="Nhập mã đơn hàng"
                  value="${esc(model.queryCode || '')}"
                  required />
           <button type="submit" class="btn-pill btn-pill-primary tracking-btn">
@@ -459,14 +295,7 @@ ${items}
       </div>
     </div>`;
   } else if (!model.hasSearched) {
-    content = `<div class="demo-tracking-hints" style="max-width: 680px; margin: 0 auto; text-align: center;">
-      <p class="text-muted">Bạn có thể thử tra cứu với các mã đơn hàng mẫu sẵn có trong hệ thống:</p>
-      <div style="display: flex; gap: 12px; justify-content: center; margin-top: 12px; flex-wrap: wrap;">
-        <a href="/tra-cuu-don-hang?code=CTS-2026-88910" class="badge-capsule badge-sky">CTS-2026-88910 (Đang giao)</a>
-        <a href="/tra-cuu-don-hang?code=CTS-2026-88902" class="badge-capsule badge-mint">CTS-2026-88902 (Đã giao)</a>
-        <a href="/tra-cuu-don-hang?code=CTS-2026-88934" class="badge-capsule badge-peach">CTS-2026-88934 (Đang xử lý)</a>
-      </div>
-    </div>`;
+    content = `<p style="text-align: center;"><a href="/tai-khoan/don-hang">Xem đơn hàng của tôi</a></p>`;
   }
 
   const error = model.errorMessage
@@ -480,7 +309,7 @@ ${items}
     badgeIcon: '📦',
     badgeText: 'Theo dõi hành trình kiện hàng',
     title: 'Tra Cứu Đơn Hàng',
-    subtitle: 'Nhập mã đơn hàng hoặc số điện thoại để cập nhật tiến độ vận chuyển mới nhất.',
+    subtitle: 'Nhập mã đơn thuộc tài khoản của bạn để xem tiến độ giao hàng.',
     extra,
   })}
 
@@ -495,31 +324,6 @@ ${items}
 /* --------------------------------------------------------------- flash sale */
 
 export function renderFlashSale(model) {
-  const c = model.countdown;
-  const parts = countdownParts(c.endTime);
-
-  const extra = `<div class="flash-countdown-card" data-countdown-end="${esc(isoRoundTrip(c.endTime))}">
-        <div class="countdown-label">
-          <span class="pulse-indicator"></span> Kết thúc sau:
-        </div>
-        <div class="countdown-digits">
-          <div class="countdown-unit">
-            <span class="unit-val hours">${d2(parts.hours)}</span>
-            <span class="unit-text">Giờ</span>
-          </div>
-          <span class="countdown-colon">:</span>
-          <div class="countdown-unit">
-            <span class="unit-val minutes">${d2(parts.minutes)}</span>
-            <span class="unit-text">Phút</span>
-          </div>
-          <span class="countdown-colon">:</span>
-          <div class="countdown-unit">
-            <span class="unit-val seconds">${d2(parts.seconds)}</span>
-            <span class="unit-text">Giây</span>
-          </div>
-        </div>
-      </div>`;
-
   const chips = model.categories
     .map((cat) => `<a href="/danh-muc/${esc(cat.slug)}" class="filter-chip">${esc(cat.name)}</a>`)
     .join('\n    ');
@@ -528,9 +332,8 @@ export function renderFlashSale(model) {
     badgeClass: 'badge-peach',
     badgeIcon: '⚡',
     badgeText: 'Khung giờ vàng giảm sốc',
-    title: 'Flash Sale Hôm Nay',
-    subtitle: 'Săn deal chớp nhoáng với mức giảm lên đến 50%. Số lượng có hạn theo từng khung giờ!',
-    extra,
+    title: 'Ưu đãi sản phẩm',
+    subtitle: 'Xem các sản phẩm đang được giảm giá.',
   })}
 
 <div class="container-custom" style="padding-top: 32px; padding-bottom: 64px;">

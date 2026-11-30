@@ -1,6 +1,6 @@
 /**
- * CutTayShop — Storefront & Demo State Interactions
- * Powers Cart, Wishlist, Quick Search, Flash Sale Countdown, Coupons & AI
+ * CutTayShop — Storefront Interactions
+ * Quick search and coupon copy
  */
 
 (function () {
@@ -48,76 +48,6 @@
       toast.style.transform = 'translateY(-10px)';
       setTimeout(() => toast.remove(), 250);
     }, 2500);
-  }
-
-  // -------------------------------------------------------------------------
-  // 2. Wishlist Client State
-  // -------------------------------------------------------------------------
-  const WISHLIST_KEY = 'cuttayshop_wishlist';
-
-  function getWishlist() {
-    try {
-      return JSON.parse(localStorage.getItem(WISHLIST_KEY) || '[]');
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function setWishlist(items) {
-    localStorage.setItem(WISHLIST_KEY, JSON.stringify(items));
-    updateWishlistBadges();
-  }
-
-  function toggleWishlistItem(productId, productName) {
-    const list = getWishlist();
-    const idx = list.indexOf(productId);
-    if (idx > -1) {
-      list.splice(idx, 1);
-      setWishlist(list);
-      showToast(`Đã xóa khỏi danh sách yêu thích`, 'success');
-      return false;
-    } else {
-      list.push(productId);
-      setWishlist(list);
-      showToast(`Đã thêm vào danh sách yêu thích!`, 'success');
-      return true;
-    }
-  }
-
-  function updateWishlistBadges() {
-    const count = getWishlist().length;
-    document.querySelectorAll('[data-wishlist-count-label]').forEach(el => {
-      if (count > 0) {
-        el.textContent = `Bạn đã lưu ${count} sản phẩm yêu thích`;
-      }
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // 3. Cart Client State & Badges
-  // -------------------------------------------------------------------------
-  const CART_KEY = 'cuttayshop_cart_items';
-
-  function getCart() {
-    try {
-      return JSON.parse(localStorage.getItem(CART_KEY) || '[{"id":1,"qty":1,"price":1490000}]');
-    } catch (e) {
-      return [{ id: 1, qty: 1, price: 1490000 }];
-    }
-  }
-
-  function setCart(items) {
-    localStorage.setItem(CART_KEY, JSON.stringify(items));
-    updateCartBadges();
-  }
-
-  function updateCartBadges() {
-    const cart = getCart();
-    const count = cart.reduce((sum, i) => sum + (i.qty || 1), 0);
-    document.querySelectorAll('[data-cart-badge]').forEach(badge => {
-      badge.textContent = count;
-      badge.style.display = count > 0 ? 'inline-flex' : 'none';
-    });
   }
 
   // -------------------------------------------------------------------------
@@ -177,37 +107,6 @@
   }
 
   // -------------------------------------------------------------------------
-  // 5. Live Countdown Timer for Flash Sale
-  // -------------------------------------------------------------------------
-  function setupCountdown() {
-    const countdownEl = document.querySelector('[data-countdown-end]');
-    if (!countdownEl) return;
-
-    function tick() {
-      const now = new Date();
-      // Target end of current day or next 4 hours
-      const target = new Date();
-      target.setHours(23, 59, 59, 999);
-
-      const diff = Math.max(0, target - now);
-      const hours = Math.floor(diff / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-      const hEl = countdownEl.querySelector('.hours');
-      const mEl = countdownEl.querySelector('.minutes');
-      const sEl = countdownEl.querySelector('.seconds');
-
-      if (hEl) hEl.textContent = String(hours).padStart(2, '0');
-      if (mEl) mEl.textContent = String(minutes).padStart(2, '0');
-      if (sEl) sEl.textContent = String(seconds).padStart(2, '0');
-    }
-
-    tick();
-    setInterval(tick, 1000);
-  }
-
-  // -------------------------------------------------------------------------
   // 6. Voucher Copy Button
   // -------------------------------------------------------------------------
   function setupVouchers() {
@@ -231,156 +130,27 @@
   }
 
   // -------------------------------------------------------------------------
-  // 7. Cart Interactions & Voucher Apply
-  // -------------------------------------------------------------------------
-  function setupCartInteractions() {
-    // Quantity increment / decrement
-    document.querySelectorAll('[data-qty-minus]').forEach(btn => {
-      btn.addEventListener('click', function () {
-        const input = this.parentElement.querySelector('.qty-input');
-        if (input && parseInt(input.value) > 1) {
-          input.value = parseInt(input.value) - 1;
-          updateCartSubtotal();
-        }
-      });
-    });
-
-    document.querySelectorAll('[data-qty-plus]').forEach(btn => {
-      btn.addEventListener('click', function () {
-        const input = this.parentElement.querySelector('.qty-input');
-        if (input && parseInt(input.value) < 10) {
-          input.value = parseInt(input.value) + 1;
-          updateCartSubtotal();
-        }
-      });
-    });
-
-    // Remove item
-    document.querySelectorAll('[data-remove-item]').forEach(btn => {
-      btn.addEventListener('click', function () {
-        const card = this.closest('.cart-item-card');
-        if (card) {
-          card.style.opacity = '0';
-          card.style.transform = 'scale(0.95)';
-          card.style.transition = 'all 0.25s ease';
-          setTimeout(() => {
-            card.remove();
-            showToast('Đã xóa sản phẩm khỏi giỏ hàng');
-            const cartList = document.querySelector('[data-cart-list]');
-            if (cartList && cartList.children.length === 0) {
-              cartList.innerHTML = `
-                <div class="empty-cart-state" style="text-align:center;padding:48px 20px;background:var(--color-bg-primary);border-radius:16px;border:1px solid var(--color-border);">
-                  <div style="font-size:3rem;margin-bottom:12px;">🛒</div>
-                  <h3 style="font-size:1.25rem;font-weight:800;margin-bottom:8px;">Giỏ hàng của bạn đang trống</h3>
-                  <p style="color:var(--color-text-secondary);margin-bottom:24px;">Hãy khám phá hàng ngàn deal hot và sản phẩm chất lượng tại CutTayShop.</p>
-                  <a href="/san-pham" class="btn-pill btn-pill-primary">Tiếp tục mua sắm →</a>
-                </div>
-              `;
-            }
-            updateCartSubtotal();
-          }, 250);
-        }
-      });
-    });
-
-    // Voucher apply
-    const applyBtn = document.getElementById('btn-apply-coupon');
-    const couponInput = document.getElementById('cart-coupon-input');
-    const feedback = document.getElementById('coupon-feedback');
-
-    if (applyBtn && couponInput) {
-      applyBtn.addEventListener('click', async () => {
-        const code = couponInput.value.trim();
-        if (!code) {
-          if (feedback) {
-            feedback.style.display = 'block';
-            feedback.style.color = '#EF4444';
-            feedback.textContent = 'Vui lòng nhập mã giảm giá';
-          }
-          return;
-        }
-
-        try {
-          const resp = await fetch('/api/v1/cart/apply-coupon', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code })
-          });
-          const result = await resp.json();
-
-          if (result.success) {
-            if (feedback) {
-              feedback.style.display = 'block';
-              feedback.style.color = '#10B981';
-              feedback.textContent = result.message;
-            }
-            const discountRow = document.getElementById('row-discount');
-            if (discountRow) discountRow.style.display = 'flex';
-            showToast(`Đã áp dụng mã ${code}!`);
-            updateCartSubtotal(result.discountAmount);
-          } else {
-            if (feedback) {
-              feedback.style.display = 'block';
-              feedback.style.color = '#EF4444';
-              feedback.textContent = result.message || 'Mã không hợp lệ';
-            }
-          }
-        } catch (e) {
-          console.error(e);
-        }
-      });
-    }
-
-    function updateCartSubtotal(discount = 20000) {
-      const cards = document.querySelectorAll('.cart-item-card');
-      let subtotal = 0;
-      cards.forEach(card => {
-        const qty = parseInt(card.querySelector('.qty-input')?.value || 1);
-        subtotal += 1490000 * qty;
-      });
-
-      const total = Math.max(0, subtotal - (document.getElementById('row-discount')?.style.display !== 'none' ? discount : 0));
-      const subtotalEl = document.querySelector('[data-cart-subtotal]');
-      const totalEl = document.querySelector('[data-cart-total]');
-
-      if (subtotalEl) subtotalEl.textContent = new Intl.NumberFormat('vi-VN').format(subtotal) + ' ₫';
-      if (totalEl) totalEl.textContent = new Intl.NumberFormat('vi-VN').format(total) + ' ₫';
-    }
-  }
-
-  // -------------------------------------------------------------------------
   // 8. Global Event Listeners & Initialization
   // -------------------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', () => {
-    updateCartBadges();
-    updateWishlistBadges();
     setupQuickSearch();
-    setupCountdown();
     setupVouchers();
-    setupCartInteractions();
-
-    // Add to cart buttons across cards and PDP
-    document.addEventListener('click', (e) => {
-      const addBtn = e.target.closest('[data-add-to-cart]');
-      if (addBtn) {
-        const prodId = parseInt(addBtn.getAttribute('data-add-to-cart') || '1');
-        const cart = getCart();
-        const existing = cart.find(i => i.id === prodId);
-        if (existing) {
-          existing.qty = (existing.qty || 1) + 1;
-        } else {
-          cart.push({ id: prodId, qty: 1, price: 1490000 });
+    document.querySelectorAll('[data-review-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const button = form.querySelector('button');
+        const status = form.querySelector('[data-review-status]');
+        button.disabled = true;
+        try {
+          const response = await fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)) });
+          const result = await response.json();
+          status.textContent = result.message;
+          if (!result.success) button.disabled = false;
+        } catch {
+          status.textContent = 'Chưa thể gửi đánh giá. Vui lòng thử lại.';
+          button.disabled = false;
         }
-        setCart(cart);
-        showToast('Đã thêm sản phẩm vào giỏ hàng! 🛍️');
-      }
-
-      const wishBtn = e.target.closest('[data-wishlist-toggle]');
-      if (wishBtn) {
-        const prodId = parseInt(wishBtn.getAttribute('data-wishlist-toggle') || '1');
-        const isAdded = toggleWishlistItem(prodId);
-        wishBtn.classList.toggle('active', isAdded);
-      }
+      });
     });
   });
 })();

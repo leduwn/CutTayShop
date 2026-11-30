@@ -7,6 +7,68 @@
   --admin-topbar-height: 64px;
 }
 
+.admin-skip-link {
+  position: fixed;
+  z-index: 1000;
+  inset: 12px auto auto 12px;
+  padding: 10px 14px;
+  color: var(--color-primary-text);
+  background: var(--color-primary);
+  border-radius: var(--radius-sm);
+  transform: translateY(-150%);
+}
+
+.admin-skip-link:focus {
+  transform: none;
+}
+
+body.admin-login-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 20px;
+}
+
+.admin-login-card {
+  width: min(100%, 450px);
+  padding: clamp(20px, 5vw, 32px);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.admin-login-card h1 {
+  margin: 4px 0 24px;
+  font-size: 1.75rem;
+}
+
+.admin-login-brand {
+  color: var(--color-primary);
+  font-weight: 800;
+}
+
+.admin-login-card form,
+form.admin-login-card {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-login-card button {
+  margin-block: 8px;
+  min-height: 44px;
+}
+
+.admin-voucher-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.admin-voucher-description {
+  grid-column: 1 / -1;
+}
+
 body.admin-body {
   margin: 0;
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -248,10 +310,12 @@ body.admin-body {
 @media (max-width: 992px) {
   .admin-sidebar {
     transform: translateX(-100%);
+    visibility: hidden;
   }
 
   .admin-sidebar.open {
     transform: translateX(0);
+    visibility: visible;
     box-shadow: 0 0 40px rgba(0, 0, 0, 0.2);
   }
 

@@ -1,13 +1,13 @@
 /**
  * Lớp truy cập SQLite thuần (node:sqlite, không thư viện ngoài).
- * Toàn bộ dữ liệu demo của bản ASP.NET được nạp vào DB quan hệ khi khởi tạo.
+ * Danh mục ban đầu được nạp vào SQLite khi khởi tạo.
  */
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeDiacritics } from './format.mjs';
-import { hashPassword } from './auth.mjs';
+import { verifyPassword } from './auth.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const DB_PATH = join(here, '..', 'data', 'cuttayshop.db');
@@ -232,6 +232,12 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
+CREATE TABLE IF NOT EXISTS password_resets (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL
+);
+
 /* --------------------------------------------------- giỏ hàng bền vững */
 
 CREATE TABLE IF NOT EXISTS carts (
@@ -307,6 +313,13 @@ const COLUMN_MIGRATIONS = [
   ['product_reviews', 'status', "TEXT NOT NULL DEFAULT 'approved'"],
   ['orders', 'user_id', 'INTEGER'],
   ['orders', 'updated_at', 'TEXT'],
+  ['orders', 'archived', 'INTEGER NOT NULL DEFAULT 0'],
+  ['addresses', 'user_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE'],
+  ['sessions', 'scope', "TEXT NOT NULL DEFAULT 'customer'"],
+  ['users', 'customer_tier', "TEXT NOT NULL DEFAULT 'standard'"],
+  ['coupons', 'effect', "TEXT NOT NULL DEFAULT 'order'"],
+  ['coupons', 'audience', "TEXT NOT NULL DEFAULT 'all'"],
+  ['orders', 'coupon_code', 'TEXT'],
 ];
 
 function migrate(db) {
@@ -325,29 +338,10 @@ const DEFAULT_SETTINGS = {
   hotline: '1900 8888',
   support_email: 'cskh@cuttayshop.vn',
   default_shipping_fee: '30000',
-  freeship_threshold: '250000',
+  freeship_threshold: '0',
   warehouse_address: 'Số 18, Ngõ 45 phố Nguyễn Đình Chiểu, Phường Lê Đại Hành, Quận Hai Bà Trưng, Hà Nội',
   maintenance_mode: '0',
 };
-
-const DEFAULT_ADDRESSES = [
-  {
-    id: 1,
-    receiver_name: 'Nguyễn Văn An',
-    phone_number: '0988 123 456',
-    full_address: 'Số 18, Ngõ 45 phố Nguyễn Đình Chiểu, Phường Lê Đại Hành, Quận Hai Bà Trưng, Hà Nội',
-    is_default: 1,
-    label: 'Nhà riêng',
-  },
-  {
-    id: 2,
-    receiver_name: 'Nguyễn Văn An (Văn phòng)',
-    phone_number: '0988 123 456',
-    full_address: 'Tầng 8, Tòa nhà TechnoSoft, Duy Tân, Cầu Giấy, Hà Nội',
-    is_default: 0,
-    label: 'Văn phòng',
-  },
-];
 
 /** Chuỗi tìm kiếm không dấu, ghép từ name + category + shortDescription + brand. */
 export function buildSearchText(p) {
@@ -388,18 +382,16 @@ function seed(db) {
   const insVariant = db.prepare(`INSERT INTO product_variants
     (id, product_id, name, color_name, color_hex, size_or_option, price, original_price, in_stock, sku)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insReview = db.prepare(`INSERT INTO product_reviews
-    (product_id, author_name, rating, date, comment, is_verified_purchase) VALUES (?, ?, ?, ?, ?, ?)`);
   const insRelated = db.prepare('INSERT INTO product_related (product_id, related_slug, sort_order) VALUES (?, ?, ?)');
 
   for (const p of data.products) {
     insProduct.run(
       p.Id, p.Name, p.Slug, p.ShortDescription ?? '', p.Description ?? '',
-      p.Price ?? 0, p.OriginalPrice ?? 0, p.Rating ?? 0, p.ReviewCount ?? 0,
+      p.Price ?? 0, p.OriginalPrice ?? 0, 0, 0,
       p.ImageUrl ?? '', p.SecondaryImageUrl ?? '', p.Brand ?? '', p.CategorySlug ?? '', p.CategoryName ?? '',
       p.BadgeText ?? null,
       p.InStock ? 1 : 0, p.IsHotDeal ? 1 : 0, p.IsFeatured ? 1 : 0, p.IsNewArrival ? 1 : 0,
-      p.SoldCount ?? 0, p.TotalStock ?? 100,
+      0, p.TotalStock ?? 100,
       buildSearchText(p),
     );
 
@@ -413,11 +405,6 @@ function seed(db) {
     for (const v of p.Variants ?? []) {
       insVariant.run(v.Id ?? null, p.Id, v.Name ?? '', v.ColorName ?? null, v.ColorHex ?? null,
         v.SizeOrOption ?? null, v.Price ?? 0, v.OriginalPrice ?? 0, v.InStock === false ? 0 : 1, v.Sku ?? '');
-    }
-
-    for (const r of p.Reviews ?? []) {
-      insReview.run(p.Id, r.AuthorName ?? '', r.Rating ?? 5, r.Date ?? '', r.Comment ?? '',
-        r.IsVerifiedPurchase ? 1 : 0);
     }
 
     (p.RelatedProductSlugs ?? []).forEach((slug, i) => insRelated.run(p.Id, slug, i));
@@ -444,48 +431,42 @@ function seed(db) {
       c.CategoryLimit ?? 'Tất cả');
   }
 
-  const insOrder = db.prepare(`INSERT INTO orders
-    (id, order_code, created_at, customer_name, phone_number, email, shipping_address, shipping_method,
-     payment_method, status, subtotal, shipping_fee, discount, tracking_number, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insItem = db.prepare(`INSERT INTO order_items
-    (order_id, product_id, product_name, product_slug, image_url, variant_name, unit_price, quantity)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insStep = db.prepare(`INSERT INTO order_tracking_steps
-    (order_id, title, description, timestamp, is_completed, is_current, sort_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`);
-  for (const o of data.orders) {
-    insOrder.run(o.Id, o.OrderCode, o.CreatedAt, o.CustomerName, o.PhoneNumber, o.Email ?? '',
-      o.ShippingAddress ?? '', o.ShippingMethod ?? '', o.PaymentMethod ?? '', o.Status ?? '',
-      o.Subtotal ?? 0, o.ShippingFee ?? 0, o.Discount ?? 0, o.TrackingNumber ?? null, o.Note ?? null);
-    for (const it of o.Items ?? []) {
-      insItem.run(o.Id, it.ProductId ?? 0, it.ProductName ?? '', it.ProductSlug ?? '', it.ImageUrl ?? '',
-        it.VariantName ?? null, it.UnitPrice ?? 0, it.Quantity ?? 1);
-    }
-    (o.TrackingHistory ?? []).forEach((s, i) => {
-      insStep.run(o.Id, s.Title ?? '', s.Description ?? '', s.Timestamp ?? '',
-        s.IsCompleted ? 1 : 0, s.IsCurrent ? 1 : 0, i);
-    });
-  }
-
-  const insAddress = db.prepare(`INSERT INTO addresses
-    (id, receiver_name, phone_number, full_address, is_default, label) VALUES (?, ?, ?, ?, ?, ?)`);
-  for (const a of DEFAULT_ADDRESSES) {
-    insAddress.run(a.id, a.receiver_name, a.phone_number, a.full_address, a.is_default, a.label);
-  }
-
-  // Tài khoản demo: mật khẩu "demo123456" (scrypt), 1 quản trị + 1 khách
-  const insUser = db.prepare(`INSERT INTO users
-    (full_name, email, phone_number, birthday, password_hash, role, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'active', ?)`);
-  const now = new Date().toISOString().slice(0, 19);
-  insUser.run('Nguyễn Văn An', 'nguyenvanan@gmail.com', '0988 123 456', '1998-05-15',
-    hashPassword('demo123456'), 'customer', now);
-  insUser.run('Quản Trị Viên', 'admin@cuttayshop.vn', '0900 000 000', null,
-    hashPassword('admin123456'), 'admin', now);
-
   const insSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(key, value);
+}
+
+function retireLegacySamples(db) {
+  const login = db.prepare('SELECT id, password_hash FROM users WHERE email = ? COLLATE NOCASE');
+  const lock = db.prepare("UPDATE users SET status = 'locked', password_hash = '' WHERE id = ?");
+  const signOut = db.prepare('DELETE FROM sessions WHERE user_id = ?');
+  for (const [email, historicalPassword] of [
+    ['admin@cuttayshop.vn', 'admin123456'],
+    ['nguyenvanan@gmail.com', 'demo123456'],
+  ]) {
+    const user = login.get(email);
+    if (user && verifyPassword(historicalPassword, user.password_hash)) {
+      lock.run(user.id);
+      signOut.run(user.id);
+    }
+  }
+
+  const seed = JSON.parse(readFileSync(SEED_PATH, 'utf8'));
+  const archive = db.prepare('UPDATE orders SET archived = 1 WHERE order_code = ? AND customer_name = ? AND created_at = ? AND user_id IS NULL');
+  for (const order of seed.orders) archive.run(order.OrderCode, order.CustomerName, order.CreatedAt);
+  const hideReview = db.prepare(`UPDATE product_reviews SET status = 'hidden', is_verified_purchase = 0
+    WHERE product_id = ? AND user_id IS NULL AND author_name = ? AND date = ? AND comment = ? AND rating = ?`);
+  const refreshRating = db.prepare(`UPDATE products SET
+    review_count = (SELECT COUNT(*) FROM product_reviews WHERE product_id = ? AND status = 'approved'),
+    rating = COALESCE((SELECT ROUND(AVG(rating), 1) FROM product_reviews WHERE product_id = ? AND status = 'approved'), 0)
+    WHERE id = ? AND slug = ?`);
+  const clearSampleSales = db.prepare('UPDATE products SET sold_count = 0 WHERE id = ? AND slug = ? AND sold_count = ?');
+  for (const product of seed.products) {
+    for (const review of product.Reviews ?? []) {
+      hideReview.run(product.Id, review.AuthorName ?? '', review.Date ?? '', review.Comment ?? '', review.Rating ?? 5);
+    }
+    refreshRating.run(product.Id, product.Id, product.Id, product.Slug);
+    clearSampleSales.run(product.Id, product.Slug, product.SoldCount ?? 0);
+  }
 }
 
 let db = null;
@@ -501,34 +482,40 @@ export function getDb() {
   db.exec(SCHEMA);
   migrate(db);
 
-  const { n } = db.prepare('SELECT COUNT(*) AS n FROM products').get();
-  if (n === 0) {
-    db.exec('BEGIN');
-    try {
-      seed(db);
-      db.exec('COMMIT');
-      console.log(`[db] ${fresh ? 'tạo mới' : 'nạp lại'} dữ liệu demo → ${DB_PATH}`);
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
-  } else {
-    // Database cũ: bổ sung settings + tài khoản demo còn thiếu
-    const insSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
-    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(key, value);
 
-    const { n: userCount } = db.prepare('SELECT COUNT(*) AS n FROM users').get();
-    if (userCount === 0) {
-      const insUser = db.prepare(`INSERT INTO users
-        (full_name, email, phone_number, birthday, password_hash, role, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'active', ?)`);
-      const now = new Date().toISOString().slice(0, 19);
-      insUser.run('Nguyễn Văn An', 'nguyenvanan@gmail.com', '0988 123 456', '1998-05-15',
-        hashPassword('demo123456'), 'customer', now);
-      insUser.run('Quản Trị Viên', 'admin@cuttayshop.vn', '0900 000 000', null,
-        hashPassword('admin123456'), 'admin', now);
-      console.log('[db] đã tạo 2 tài khoản demo');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const setting = db.prepare('SELECT 1 FROM settings WHERE key = ?');
+    const setDefault = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+    if (!setting.get('catalog_initialized')) {
+      const { n } = db.prepare('SELECT COUNT(*) AS n FROM products').get();
+      if (fresh || (n === 0 && !setting.get('brand_name'))) {
+        seed(db);
+        console.log('[db] catalog initialized');
+      }
+      setDefault.run('catalog_initialized', '1');
     }
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) setDefault.run(key, value);
+    if (!setting.get('legacy_samples_retired')) {
+      retireLegacySamples(db);
+      setDefault.run('legacy_samples_retired', '1');
+    }
+    if (!setting.get('voucher_rules_initialized')) {
+      db.exec(`
+        UPDATE coupons SET audience = 'first_order' WHERE code = 'CUTTAYNEW' COLLATE NOCASE;
+        UPDATE coupons SET effect = 'shipping' WHERE code = 'FREESHIP50' COLLATE NOCASE;
+        UPDATE coupons SET audience = 'gold' WHERE code = 'VIPMEMBER' COLLATE NOCASE;
+        UPDATE settings SET value = '0' WHERE key = 'freeship_threshold' AND value = '250000'
+          AND NOT EXISTS (SELECT 1 FROM audit_log WHERE entity = 'settings');
+      `);
+      setDefault.run('voucher_rules_initialized', '1');
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    db.close();
+    db = null;
+    throw error;
   }
 
   return db;

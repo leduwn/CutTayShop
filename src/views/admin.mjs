@@ -42,7 +42,7 @@ function sidebar(activeKey) {
   return MENU.map((entry) => {
     if (entry.section) return `        <div class="menu-section-label">${entry.section}</div>`;
     const isActive = entry.match.includes(activeKey);
-    return `        <a href="${entry.href}" class="admin-menu-item${isActive ? ' active' : ''}">
+    return `        <a href="${entry.href}" class="admin-menu-item${isActive ? ' active' : ''}"${isActive ? ' aria-current="page"' : ''}>
           <span class="menu-icon">${entry.icon}</span> ${entry.label}
         </a>`;
   }).join('\n');
@@ -72,6 +72,7 @@ export function adminLayout({ title, body, activeKey = '', user = null }) {
   <link rel="stylesheet" href="/css/responsive-fixes.css" />
 </head>
 <body class="admin-body">
+  <a class="admin-skip-link" href="#admin-content">Đến nội dung quản trị</a>
   <div class="admin-wrapper">
     <aside class="admin-sidebar" id="adminSidebar">
       <div class="admin-sidebar-header">
@@ -81,7 +82,7 @@ export function adminLayout({ title, body, activeKey = '', user = null }) {
         <button type="button" class="admin-sidebar-close" id="adminSidebarClose" aria-label="Đóng menu">✕</button>
       </div>
 
-      <nav class="admin-sidebar-menu">
+      <nav class="admin-sidebar-menu" aria-label="Menu quản trị">
 ${sidebar(activeKey)}
       </nav>
 
@@ -94,12 +95,12 @@ ${sidebar(activeKey)}
 
     <div class="admin-main">
       <header class="admin-topbar">
-        <button type="button" class="admin-mobile-toggle" id="adminSidebarToggle" aria-label="Mở menu">
+        <button type="button" class="admin-mobile-toggle" id="adminSidebarToggle" aria-label="Menu quản trị" aria-controls="adminSidebar" aria-expanded="false">
           ☰
         </button>
 
         <form class="admin-search-box" action="/admin/san-pham" method="get">
-          <input type="search" name="q" placeholder="Tìm nhanh sản phẩm..." class="admin-search-input" />
+          <input type="search" name="q" aria-label="Tìm sản phẩm" placeholder="Tìm nhanh sản phẩm..." class="admin-search-input" />
         </form>
 
         <div class="admin-topbar-actions">
@@ -108,15 +109,15 @@ ${sidebar(activeKey)}
           </button>
           <div class="admin-user-pill">
             <span class="admin-avatar">${esc(initials)}</span>
-            <span class="admin-username">${esc(currentUser ? currentUser.fullName : 'Admin CutTay')}</span>
+            <a href="/admin/doi-mat-khau" class="admin-username" title="Đổi mật khẩu">${esc(currentUser ? currentUser.fullName : 'Quản trị')}</a>
           </div>
-          <form action="/dang-xuat" method="post" style="margin: 0;">
+          <form action="/admin/dang-xuat" method="post" style="margin: 0;">
             <button type="submit" class="btn-pill btn-pill-ghost btn-sm" title="Đăng xuất">Đăng xuất</button>
           </form>
         </div>
       </header>
 
-      <main class="admin-content-area">
+      <main class="admin-content-area" id="admin-content" tabindex="-1">
         ${body}
       </main>
     </div>
@@ -124,15 +125,68 @@ ${sidebar(activeKey)}
 
   <script src="/js/theme-toggle.js"></script>
   <script>
-    document.getElementById('adminSidebarToggle')?.addEventListener('click', function() {
-      document.getElementById('adminSidebar')?.classList.toggle('open');
-    });
-    document.getElementById('adminSidebarClose')?.addEventListener('click', function() {
-      document.getElementById('adminSidebar')?.classList.remove('open');
+    const menu = document.getElementById('adminSidebar');
+    const toggle = document.getElementById('adminSidebarToggle');
+    const close = document.getElementById('adminSidebarClose');
+    function setMenuOpen(open) {
+      menu.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      (open ? close : toggle).focus();
+    }
+    toggle.addEventListener('click', () => setMenuOpen(!menu.classList.contains('open')));
+    close.addEventListener('click', () => setMenuOpen(false));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menu.classList.contains('open')) setMenuOpen(false);
     });
   </script>
 </body>
 </html>`;
+}
+
+export function renderAdminLogin({ returnUrl, identifier, errorMessage, changed } = {}) {
+  return `<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Đăng nhập quản trị — CutTayShop</title>
+  <link rel="stylesheet" href="/css/design-system.css" />
+  <link rel="stylesheet" href="/css/tokens-compat.css" />
+  <link rel="stylesheet" href="/css/admin-portal.css" />
+</head>
+<body class="admin-body admin-login-page">
+  <main class="admin-login-card">
+    <p class="admin-login-brand">CutTayShop</p>
+    <h1>Đăng nhập quản trị</h1>
+    ${changed ? notice('Đã đổi mật khẩu. Hãy đăng nhập lại.') : ''}
+    ${notice(errorMessage, 'danger')}
+    <form action="/admin/dang-nhap" method="post">
+      <input type="hidden" name="returnUrl" value="${esc(returnUrl || '/admin')}" />
+      <label for="admin-login-email">Email quản trị</label>
+      <input id="admin-login-email" type="email" name="identifier" autocomplete="username" class="form-control" maxlength="254" value="${esc(identifier || '')}" required />
+      <label for="admin-login-password">Mật khẩu</label>
+      <input id="admin-login-password" type="password" name="password" autocomplete="current-password" class="form-control" maxlength="128" required />
+      <button class="btn-pill btn-pill-primary" type="submit">Vào cổng quản trị</button>
+    </form>
+    <a href="/">Về cửa hàng</a>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderAdminPasswordChange(errorMessage = '') {
+  const body = `${pageHeader({ title: 'Đổi mật khẩu quản trị' })}
+    ${notice(errorMessage, 'danger')}
+    <form class="admin-card admin-login-card" action="/admin/doi-mat-khau" method="post">
+      <label for="admin-current-password">Mật khẩu hiện tại</label>
+      <input id="admin-current-password" name="currentPassword" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
+      <label for="admin-new-password">Mật khẩu mới</label>
+      <input id="admin-new-password" name="newPassword" class="form-control" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />
+      <label for="admin-confirm-password">Xác nhận mật khẩu</label>
+      <input id="admin-confirm-password" name="confirmPassword" class="form-control" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />
+      <button class="btn-pill btn-pill-primary" type="submit">Lưu mật khẩu</button>
+    </form>`;
+  return adminLayout({ title: 'Đổi mật khẩu', body });
 }
 
 /* --------------------------------------------------------------- tiện ích */
@@ -245,7 +299,8 @@ export function renderAdminDashboard(model) {
 
 <div class="admin-kpi-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin-top: 24px;">
   ${kpi('DOANH THU HÔM NAY', `${n0(s.revenueToday)} ₫`, '💰', `${s.ordersToday} đơn hôm nay`)}
-  ${kpi('TỔNG DOANH THU', `${n0(s.totalRevenue)} ₫`, '📈', `${s.totalOrders} đơn hàng`)}
+  ${kpi('TỔNG DOANH THU', `${n0(s.totalRevenue)} ₫`, '📈', 'Đơn đã giao')}
+  ${kpi('TỔNG SỐ ĐƠN', s.totalOrders, '📦', 'Tất cả trạng thái')}
   ${kpi('KHÁCH HÀNG', s.totalCustomers, '👥', 'Tài khoản đã đăng ký', 'badge-sky')}
   ${kpi('CẢNH BÁO TỒN KHO', `${s.lowStock} SP`, '⚠️', 'Sản phẩm còn ≤ 10', 'badge-peach')}
 </div>
@@ -609,7 +664,7 @@ ${notice(msg)}
   return adminLayout({ title: `Xử Lý Đơn Hàng #${order.orderCode} — Admin`, body, activeKey: 'Order' });
 }
 
-export function renderAdminPrintSlip(order) {
+export function renderAdminPrintSlip(order, settings) {
   const rows = order.items.map((item, i) => `        <tr>
           <td style="text-align: center;">${i + 1}</td>
           <td><strong>${esc(item.productName)}</strong></td>
@@ -620,7 +675,7 @@ export function renderAdminPrintSlip(order) {
         </tr>`).join('\n');
 
   const discountLine = order.discount > 0
-    ? `<div>Giảm giá voucher: -${n0(order.discount)} ₫</div>`
+    ? `<div>Giảm giá voucher${order.couponCode ? ` ${esc(order.couponCode)}` : ''}: -${n0(order.discount)} ₫</div>`
     : '';
 
   return `<!DOCTYPE html>
@@ -629,6 +684,7 @@ export function renderAdminPrintSlip(order) {
   <meta charset="utf-8" />
   <title>Phiếu Giao Hàng — #${esc(order.orderCode)} — CutTayShop</title>
   <style>
+    @page { size: A4 portrait; margin: 12mm; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 40px; color: #1e293b; max-width: 800px; margin: 0 auto; }
     .header { display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 20px; margin-bottom: 24px; }
     .title { font-size: 24px; font-weight: 800; margin: 0; }
@@ -638,8 +694,13 @@ export function renderAdminPrintSlip(order) {
     th { background: #f8fafc; }
     .total-box { text-align: right; font-size: 16px; margin-top: 16px; }
     .print-btn { padding: 10px 20px; background: #0284c7; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
-    @media print { .no-print { display: none; } body { padding: 0; } }
-    @media (max-width: 720px) {
+    @media print {
+      .no-print { display: none; }
+      body { padding: 0; margin: 0; max-width: none; }
+      thead { display: table-header-group; }
+      tr, .total-box { break-inside: avoid; }
+    }
+    @media screen and (max-width: 720px) {
       body { padding: 16px; }
       .header { flex-direction: column; gap: 12px; }
       .grid { grid-template-columns: 1fr; gap: 12px; }
@@ -649,7 +710,7 @@ export function renderAdminPrintSlip(order) {
 </head>
 <body>
   <div class="no-print" style="margin-bottom: 20px; text-align: right;">
-    <button type="button" class="print-btn" onclick="window.print()">🖨️ In Phiếu Giao Hàng</button>
+    <button type="button" class="print-btn" onclick="window.print()">🖨️ In phiếu đóng gói A4</button>
   </div>
 
   <div class="header">
@@ -667,9 +728,9 @@ export function renderAdminPrintSlip(order) {
   <div class="grid">
     <div>
       <strong style="color: #64748b; font-size: 12px;">ĐƠN VỊ GỬI:</strong>
-      <div style="font-weight: 700; margin-top: 4px;">CutTayShop Logistics Hub</div>
-      <div>Số 18, Ngõ 45 phố Nguyễn Đình Chiểu, Hai Bà Trưng, Hà Nội</div>
-      <div>Hotline: 1900 8888</div>
+      <div style="font-weight: 700; margin-top: 4px;">${esc(settings.brand_name)}</div>
+      ${settings.warehouse_address ? `<div>${esc(settings.warehouse_address)}</div>` : ''}
+      ${settings.hotline ? `<div>Hotline ${esc(settings.hotline)}</div>` : ''}
     </div>
     <div>
       <strong style="color: #64748b; font-size: 12px;">NGƯỜI NHẬN HÀNG:</strong>
@@ -760,7 +821,7 @@ ${card(table(
   return adminLayout({ title: 'Quản Lý Khách Hàng — Admin', body, activeKey: 'Customer' });
 }
 
-export function renderAdminCustomerDetail({ user, orders = [] }) {
+export function renderAdminCustomerDetail({ user, orders = [], resetLink = '' }) {
   if (!user) {
     return adminLayout({
       title: 'Không tìm thấy khách hàng',
@@ -798,6 +859,20 @@ export function renderAdminCustomerDetail({ user, orders = [] }) {
       <div style="margin-bottom: 8px;"><strong>Email:</strong> ${esc(user.email)}</div>
       <div style="margin-bottom: 8px;"><strong>Ngày sinh:</strong> ${user.birthday ? dmy(user.birthday) : '—'}</div>
       <div><strong>Trạng thái:</strong> ${user.status === 'active' ? 'Hoạt động' : 'Đã khoá'}</div>
+      ${user.role === 'customer' ? `<form action="/admin/khach-hang/hang/${user.id}" method="post" style="margin-top: 16px;">
+        <label>Hạng khách hàng
+          <select name="customerTier" class="form-control">
+            <option value="standard">Tiêu chuẩn</option>
+            <option value="gold"${user.customerTier === 'gold' ? ' selected' : ''}>Vàng</option>
+          </select>
+        </label>
+        <button class="btn-pill btn-pill-secondary btn-sm" type="submit" style="margin-top: 8px;">Lưu hạng</button>
+      </form>` : ''}
+      ${user.role === 'customer' && user.status === 'active' ? `<form action="/admin/khach-hang/dat-lai-mat-khau/${user.id}" method="post" style="margin-top: 16px;">
+        <button class="btn-pill btn-pill-secondary btn-sm" type="submit">Tạo liên kết đặt lại mật khẩu</button>
+      </form>` : ''}
+      ${resetLink ? `<p style="margin-top: 12px;">Chỉ chia sẻ liên kết với khách đã được xác minh. Liên kết có hạn 30 phút và dùng một lần.</p>
+        <a href="${esc(resetLink)}" class="view-all-link">Sao chép địa chỉ liên kết đặt lại</a>` : ''}
     </div>`, 'padding: 24px;')}
 
   ${card(`    <h2 style="font-size: 1.125rem; font-weight: 700; margin-bottom: 16px;">Lịch sử mua hàng</h2>
@@ -812,7 +887,7 @@ export function renderAdminCustomerDetail({ user, orders = [] }) {
 
 /* -------------------------------------------------------------- tồn kho */
 
-export function renderAdminInventory(products) {
+export function renderAdminInventory(products, error = '') {
   const rows = products.map((prod) => {
     const status = prod.totalStock <= 10
       ? '<span class="badge-capsule badge-peach">⚠️ Sắp hết hàng</span>'
@@ -833,7 +908,7 @@ export function renderAdminInventory(products) {
             <td style="padding: 12px;">${status}</td>
             <td style="padding: 12px; text-align: right;">
               <form action="/admin/san-pham/${prod.id}/nhap-kho" method="post" style="display: inline-flex; gap: 6px; align-items: center;">
-                <input type="number" name="delta" value="10" min="1" class="form-control" style="width: 80px; padding: 4px 8px;" />
+                <input type="number" name="delta" value="10" min="1" max="1000000" step="1" aria-label="Số lượng nhập kho" class="form-control" style="width: 80px; padding: 4px 8px;" required />
                 <button type="submit" class="btn-pill btn-pill-secondary btn-sm">+ Nhập</button>
               </form>
             </td>
@@ -844,6 +919,8 @@ export function renderAdminInventory(products) {
     title: 'Quản Lý Tồn Kho',
     subtitle: 'Nhập thêm hàng trực tiếp vào cơ sở dữ liệu.',
   })}
+
+${notice(error, 'danger')}
 
 ${card(table(
     ['Mã SP', 'Sản phẩm', 'Ngành hàng', 'Đã bán', 'Tồn kho', 'Tình trạng', 'Nhập thêm'],
@@ -856,75 +933,69 @@ ${card(table(
 
 /* -------------------------------------------------------------- voucher */
 
-export function renderAdminCoupons({ coupons, notice: msg }) {
-  const rows = coupons.map((c) => {
-    const discount = c.discountPercent != null
-      ? `${c.discountPercent}% (tối đa ${n0(c.discountAmount)} ₫)`
-      : `${n0(c.discountAmount)} ₫`;
-
-    return `          <tr style="border-bottom: 1px solid var(--color-border);">
-            <td style="padding: 12px;"><strong class="badge-capsule badge-peach">${esc(c.code)}</strong></td>
-            <td style="padding: 12px;">${esc(c.title)}</td>
-            <td style="padding: 12px; font-weight: 700; color: var(--color-primary);">${discount}</td>
-            <td style="padding: 12px;">${n0(c.minOrderValue)} ₫</td>
-            <td style="padding: 12px; font-size: 0.8125rem;">${dmy(c.validUntil)}</td>
-            <td style="padding: 12px;">
-              <span class="badge-capsule ${c.isActive ? 'badge-mint' : 'badge-peach'}">${c.isActive ? 'Kích hoạt' : 'Tắt'}</span>
-            </td>
-            <td style="padding: 12px; text-align: right;">
-              <form action="/admin/khuyen-mai/xoa/${c.id}" method="post" style="display: inline;" onsubmit="return confirm('Xoá mã ${esc(c.code)}?');">
-                <button type="submit" class="btn-pill btn-pill-ghost btn-sm" style="color: var(--color-danger);">Xoá</button>
-              </form>
-            </td>
-          </tr>`;
+export function renderAdminCoupons({ coupons, categories, notice: msg, error, editing }) {
+  const c = editing || {};
+  const audiences = { all: 'Mọi khách', first_order: 'Đơn đầu tiên', gold: 'Khách hạng Vàng' };
+  const effects = { order: 'Giảm tiền hàng', shipping: 'Giảm phí vận chuyển' };
+  const options = (values, selected) => Object.entries(values).map(([value, label]) =>
+    `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  const categoryOptions = { 'Tất cả': 'Tất cả danh mục', ...Object.fromEntries(categories.map(({slug, name}) => [slug, name])) };
+  const rows = coupons.map((coupon) => {
+    const limit = coupon.discountAmount ? ` · tối đa ${n0(coupon.discountAmount)} ₫` : '';
+    const discount = coupon.discountPercent != null ? `${coupon.discountPercent}%${limit}` : `${n0(coupon.discountAmount)} ₫`;
+    return `<tr>
+      <td><strong class="badge-capsule badge-peach">${esc(coupon.code)}</strong></td>
+      <td>${esc(coupon.title)}</td>
+      <td>${discount}<br /><small>${esc(effects[coupon.effect])} · ${esc(audiences[coupon.audience])}</small></td>
+      <td>${n0(coupon.minOrderValue)} ₫<br /><small>${esc(categoryOptions[coupon.categoryLimit] || coupon.categoryLimit)}</small></td>
+      <td>${dmy(coupon.validUntil)}</td>
+      <td>${coupon.isActive ? 'Bật' : 'Tắt'}</td>
+      <td>
+        <a href="/admin/khuyen-mai?edit=${coupon.id}#voucher-form" class="btn-pill btn-pill-secondary btn-sm">Sửa</a>
+        <form action="/admin/khuyen-mai/xoa/${coupon.id}" method="post" style="display: inline;" onsubmit="return confirm('Xóa voucher này?');">
+          <button type="submit" class="btn-pill btn-pill-ghost btn-sm">Xóa</button>
+        </form>
+      </td>
+    </tr>`;
   });
 
-  const body = `${pageHeader({
-    title: `Quản Lý Voucher (${coupons.length} mã)`,
-    subtitle: 'Tạo và xoá mã giảm giá trực tiếp trong cơ sở dữ liệu.',
-  })}
+  const action = c.id ? '/admin/khuyen-mai/chinh-sua/' + c.id : '/admin/khuyen-mai/them-moi';
+  const form = `<h2 style="font-size: 1.125rem; margin-bottom: 16px;">${c.id ? 'Chỉnh sửa voucher' : 'Tạo voucher'}</h2>
+    <form id="voucher-form" action="${action}" method="post" class="admin-voucher-form">
+      <label>Mã <input name="code" class="form-control" maxlength="32" value="${esc(c.code || '')}" required /></label>
+      <label>Tiêu đề <input name="title" class="form-control" maxlength="120" value="${esc(c.title || '')}" required /></label>
+      <label>Loại ưu đãi <select name="effect" class="form-control">${options(effects, c.effect || 'order')}</select></label>
+      <label>Đối tượng <select name="audience" class="form-control">${options(audiences, c.audience || 'all')}</select></label>
+      <label>Danh mục <select name="categoryLimit" class="form-control">${options(categoryOptions, c.categoryLimit || 'Tất cả')}</select></label>
+      <label>Giảm cố định hoặc giới hạn (₫)
+        <input type="number" name="discountAmount" class="form-control" min="0" step="1" value="${c.discountAmount ?? ''}" />
+      </label>
+      <label>Giảm phần trăm
+        <input type="number" name="discountPercent" class="form-control" min="0.01" max="100" step="0.01" value="${c.discountPercent ?? ''}" />
+      </label>
+      <label>Đơn tối thiểu (₫)
+        <input type="number" name="minOrderValue" class="form-control" min="0" step="1" value="${c.minOrderValue ?? 0}" />
+      </label>
+      <label>Hết hạn <input type="date" name="validUntil" class="form-control" value="${esc(c.validUntil?.slice(0, 10) || '')}" required /></label>
+      <label class="admin-voucher-description">Mô tả
+        <textarea name="description" class="form-control" rows="2" maxlength="1000">${esc(c.description || '')}</textarea>
+      </label>
+      <label><input type="checkbox" name="isActive"${c.isActive === false ? '' : ' checked'} /> Kích hoạt</label>
+      <div>
+        <button type="submit" class="btn-pill btn-pill-primary">${c.id ? 'Lưu thay đổi' : 'Tạo voucher'}</button>
+        ${c.id ? '<a href="/admin/khuyen-mai" class="btn-pill btn-pill-ghost">Hủy</a>' : ''}
+      </div>
+    </form>`;
 
-${notice(msg)}
-
-${card(`  <h2 style="font-size: 1.125rem; font-weight: 700; margin-bottom: 16px;">Tạo mã khuyến mãi</h2>
-  <form action="/admin/khuyen-mai/them-moi" method="post" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: end;">
-    <div class="form-group">
-      <label class="form-label">Mã <span class="required">*</span></label>
-      <input type="text" name="code" class="form-control" required placeholder="SALE20" />
-    </div>
-    <div class="form-group">
-      <label class="form-label">Tiêu đề <span class="required">*</span></label>
-      <input type="text" name="title" class="form-control" required placeholder="Giảm 20.000đ" />
-    </div>
-    <div class="form-group">
-      <label class="form-label">Giảm (VNĐ)</label>
-      <input type="number" name="discountAmount" class="form-control" value="20000" />
-    </div>
-    <div class="form-group">
-      <label class="form-label">Giảm (%)</label>
-      <input type="number" name="discountPercent" class="form-control" placeholder="10" min="0" max="100" />
-    </div>
-    <div class="form-group">
-      <label class="form-label">Đơn tối thiểu</label>
-      <input type="number" name="minOrderValue" class="form-control" value="150000" />
-    </div>
-    <div class="form-group">
-      <label class="form-label">Hết hạn</label>
-      <input type="date" name="validUntil" class="form-control" value="2026-12-31" />
-    </div>
-    <button type="submit" class="btn-pill btn-pill-primary" style="height: 42px;">+ Tạo mã</button>
-  </form>`, 'padding: 24px; margin: 24px 0;')}
-
-${card(table(
-    ['Mã', 'Tiêu đề', 'Mức giảm', 'Đơn tối thiểu', 'Thời hạn', 'Trạng thái', 'Thao tác'],
-    rows,
-    { empty: 'Chưa có voucher nào.' },
-  ), 'overflow: hidden;')}`;
-
-  return adminLayout({ title: 'Quản Lý Voucher — Admin', body, activeKey: 'Promotion:Coupons' });
+  const body = `${pageHeader({ title: `Quản lý voucher (${coupons.length} mã)` })}
+    ${notice(msg)}${notice(error, 'danger')}
+    ${card(form, 'padding: 24px; margin: 24px 0;')}
+    ${card(table(['Mã', 'Tiêu đề', 'Mức giảm', 'Điều kiện', 'Thời hạn', 'Trạng thái', 'Thao tác'], rows, { empty: 'Chưa có voucher nào.' }), 'overflow-x: auto;')}`;
+  return adminLayout({ title: 'Quản lý voucher', body, activeKey: 'Promotion:Coupons' });
 }
 
-export function renderAdminFlashSale({ deals, countdown }) {
+
+export function renderAdminFlashSale({ deals }) {
   const rows = deals.map((prod) => `          <tr style="border-bottom: 1px solid var(--color-border);">
             <td style="padding: 12px; display: flex; align-items: center; gap: 10px;">
               <img src="${esc(prod.imageUrl)}" alt="${esc(prod.name)}" style="width: 40px; height: 40px; object-fit: cover; border-radius: var(--radius-sm);" />
@@ -943,18 +1014,6 @@ export function renderAdminFlashSale({ deals, countdown }) {
     title: 'Cài Đặt Flash Sale',
     subtitle: 'Sản phẩm đang gắn cờ Deal Hot sẽ xuất hiện trong chiến dịch.',
   })}
-
-${card(`  <h2 style="font-size: 1.125rem; font-weight: 700; margin-bottom: 16px;">Khung giờ đang kích hoạt</h2>
-  <div style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap;">
-    <div>
-      <label class="form-label">Thời điểm kết thúc</label>
-      <input type="datetime-local" class="form-control" value="${esc(String(countdown.endTime).slice(0, 16))}" />
-    </div>
-    <div>
-      <label class="form-label">Trạng thái</label>
-      <div style="margin-top: 8px;"><span class="badge-capsule badge-mint">⚡ Đang đếm ngược</span></div>
-    </div>
-  </div>`, 'padding: 24px; margin-top: 24px;')}
 
 ${card(`  <div style="padding: 16px; border-bottom: 1px solid var(--color-border); font-weight: 700;">
     Sản phẩm tham gia Flash Sale (${deals.length})

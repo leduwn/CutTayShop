@@ -2,12 +2,15 @@
  * Kiểm thử hồi quy toàn bộ tuyến đường + API + tài nguyên tĩnh.
  * Chạy khi server đang lắng nghe: node tools/verify-routes.mjs [baseUrl]
  *
- * Script tự đăng nhập admin để kiểm tra cổng quản trị (đã có auth thật).
+ * Chỉ chạy trên cơ sở dữ liệu kiểm thử vì script tạo tài khoản và đơn hàng.
  */
+import { randomBytes } from 'node:crypto';
+
 const BASE = process.argv[2] || 'http://localhost:5139';
 
-const ADMIN = { identifier: 'admin@cuttayshop.vn', password: 'admin123456' };
-const CUSTOMER = { identifier: 'nguyenvanan@gmail.com', password: 'demo123456' };
+const ADMIN = { identifier: process.env.CUTTAY_VERIFY_ADMIN_EMAIL, password: process.env.CUTTAY_VERIFY_ADMIN_PASSWORD };
+if (!ADMIN.identifier || !ADMIN.password) throw new Error('Cần cấu hình tài khoản admin của database kiểm thử qua CUTTAY_VERIFY_ADMIN_EMAIL và CUTTAY_VERIFY_ADMIN_PASSWORD.');
+const CUSTOMER = { identifier: `verification-${randomBytes(6).toString('hex')}@example.test`, password: randomBytes(18).toString('base64url') };
 
 /** [path, expectedStatus, mô tả] */
 const PUBLIC_ROUTES = [
@@ -22,10 +25,10 @@ const PUBLIC_ROUTES = [
   ['/yeu-thich', 200, 'Yêu thích'],
   ['/so-sanh', 200, 'So sánh sản phẩm'],
   ['/gio-hang', 200, 'Giỏ hàng'],
-  ['/thanh-toan', 200, 'Thanh toán'],
-  ['/dat-hang-thanh-cong?code=CTS-2026-88910', 200, 'Đặt hàng thành công'],
-  ['/tra-cuu-don-hang', 200, 'Form tra cứu vận đơn'],
-  ['/tra-cuu-don-hang?code=CTS-2026-88910', 200, 'Kết quả tra cứu'],
+  ['/thanh-toan', 302, 'Thanh toán yêu cầu đăng nhập'],
+  ['/dat-hang-thanh-cong', 302, 'Xác nhận đơn yêu cầu đăng nhập'],
+  ['/tra-cuu-don-hang', 302, 'Tra cứu vận đơn yêu cầu đăng nhập'],
+  ['/tra-cuu-don-hang?code=UNKNOWN', 302, 'Tra cứu với mã yêu cầu đăng nhập'],
   ['/tim-kiem?q=tai+nghe', 200, 'Tìm kiếm'],
 
   ['/blog', 200, 'Blog index'],
@@ -51,10 +54,11 @@ const PUBLIC_ROUTES = [
   ['/tuyen-dung', 200, 'Tuyển dụng'],
 
   ['/dang-nhap', 200, 'Đăng nhập'],
+  ['/admin/dang-nhap', 200, 'Đăng nhập quản trị riêng'],
   ['/dang-ky', 200, 'Đăng ký'],
   ['/quen-mat-khau', 200, 'Quên mật khẩu'],
-  ['/dat-lai-mat-khau', 200, 'Đặt lại mật khẩu'],
-  ['/xac-minh-email', 200, 'Xác minh email'],
+  ['/dat-lai-mat-khau', 400, 'Đặt lại mật khẩu cần liên kết hợp lệ'],
+  ['/xac-minh-email', 404, 'Xác minh email chưa bật'],
 
   ['/404', 404, 'Not Found'],
   ['/403', 403, 'Forbidden'],
@@ -68,8 +72,8 @@ const CUSTOMER_ROUTES = [
   ['/tai-khoan/ho-so', 200, 'Hồ sơ'],
   ['/tai-khoan/dia-chi', 200, 'Sổ địa chỉ'],
   ['/tai-khoan/don-hang', 200, 'Lịch sử đơn'],
-  ['/tai-khoan/don-hang/CTS-2026-88910', 200, 'Chi tiết đơn'],
-  ['/tai-khoan/cuttayshop-plus', 200, 'Hội viên Plus'],
+  ['/tai-khoan/don-hang/UNKNOWN', 404, 'Đơn không tồn tại'],
+  ['/tai-khoan/cuttayshop-plus', 302, 'Đường dẫn hội viên cũ chuyển về tài khoản'],
   ['/tai-khoan/ma-giam-gia', 200, 'Voucher'],
   ['/tai-khoan/doi-mat-khau', 200, 'Đổi mật khẩu'],
   ['/tai-khoan/danh-gia', 200, 'Đánh giá'],
@@ -77,6 +81,7 @@ const CUSTOMER_ROUTES = [
 
 const ADMIN_ROUTES = [
   ['/admin', 200, 'Dashboard'],
+  ['/admin/doi-mat-khau', 200, 'Đổi mật khẩu quản trị'],
   ['/admin/san-pham', 200, 'Sản phẩm'],
   ['/admin/san-pham/them-moi', 200, 'Thêm sản phẩm'],
   ['/admin/san-pham/chinh-sua/1', 200, 'Sửa sản phẩm'],
@@ -192,9 +197,9 @@ async function request(path, { method = 'GET', body, jar, json } = {}) {
   return res;
 }
 
-async function login(credentials) {
+async function login(credentials, path = '/dang-nhap') {
   const jar = makeJar();
-  const res = await request('/dang-nhap', { method: 'POST', body: credentials, jar });
+  const res = await request(path, { method: 'POST', body: credentials, jar });
   if (res.status !== 302) throw new Error(`Đăng nhập thất bại (${res.status})`);
   return jar;
 }
@@ -266,10 +271,10 @@ async function checkApi() {
       label: 'POST /api/v1/cart/apply-coupon (đủ điều kiện)',
       run: async () => {
         const res = await request('/api/v1/cart/apply-coupon', {
-          method: 'POST', json: true, body: { code: 'CUTTAYNEW' }, jar,
+          method: 'POST', json: true, body: { code: 'TECHDEAL10' }, jar,
         });
         const data = await res.json();
-        return data.success === true && data.discountAmount === 20000;
+        return data.success === true && data.discountAmount === 100000;
       },
     },
     {
@@ -355,7 +360,7 @@ async function checkAuthGuards() {
 
   try {
     const res = await request('/admin');
-    if (res.status === 302) ok('/admin chưa đăng nhập → 302 (đúng)');
+    if (res.status === 302 && res.headers.get('Location')?.startsWith('/admin/dang-nhap')) ok('/admin chưa đăng nhập → cổng đăng nhập quản trị');
     else bad('/admin chưa đăng nhập', `nhận ${res.status}, mong đợi 302`);
   } catch (err) {
     bad('/admin chưa đăng nhập', err.message);
@@ -363,17 +368,18 @@ async function checkAuthGuards() {
 
   try {
     const jar = await login(CUSTOMER);
-    const res = await request('/admin', { jar });
-    if (res.status === 403) ok('/admin với quyền khách → 403 (đúng)');
-    else bad('/admin với quyền khách', `nhận ${res.status}, mong đợi 403`);
+    const panel = await request('/admin', { jar });
+    const res = await request('/admin/dang-nhap', { method: 'POST', body: CUSTOMER, jar });
+    if (panel.status === 302 && res.status === 403) ok('Phiên và thông tin khách hàng không mở được cổng quản trị');
+    else bad('/admin với quyền khách', `nhận ${panel.status} và ${res.status}, mong đợi 302 và 403`);
   } catch (err) {
     bad('/admin với quyền khách', err.message);
   }
 
   try {
-    const res = await request('/dang-nhap', {
+    const res = await request('/admin/dang-nhap', {
       method: 'POST',
-      body: { identifier: 'admin@cuttayshop.vn', password: 'sai-mat-khau' },
+      body: { identifier: ADMIN.identifier, password: 'sai-mat-khau' },
     });
     if (res.status === 401) ok('Đăng nhập sai mật khẩu → 401 (đúng)');
     else bad('Đăng nhập sai mật khẩu', `nhận ${res.status}, mong đợi 401`);
@@ -389,14 +395,34 @@ console.log(`\nKiểm thử tại ${BASE}`);
 await checkRoutes(PUBLIC_ROUTES, null, '1. Tuyến công khai');
 
 try {
+  const registration = await request('/dang-ky', { method: 'POST', body: {
+    email: CUSTOMER.identifier, fullName: 'Khách kiểm thử', phoneNumber: '0900000001',
+    password: CUSTOMER.password, confirmPassword: CUSTOMER.password,
+  } });
+  if (registration.status !== 302) throw new Error(`Đăng ký thất bại (${registration.status})`);
   const customerJar = await login(CUSTOMER);
+  const add = await request('/api/v1/cart/add', {
+    method: 'POST', json: true, jar: customerJar, body: { productId: 1, quantity: 1 },
+  });
+  if (add.status !== 200) throw new Error(`Không thể tạo giỏ kiểm thử (${add.status})`);
+  const checkout = await request('/thanh-toan', { method: 'POST', jar: customerJar, body: {
+    fullName: 'Khách kiểm thử', phoneNumber: '0900000001', address: 'Địa chỉ kiểm thử', paymentMethod: 'cod',
+  } });
+  if (checkout.status !== 303) throw new Error(`Đặt đơn thất bại (${checkout.status})`);
+  const orderUrl = new URL(checkout.headers.get('Location'), BASE);
+  const code = encodeURIComponent(orderUrl.searchParams.get('code'));
+  CUSTOMER_ROUTES.push(
+    [orderUrl.pathname + orderUrl.search, 200, 'Xác nhận đơn vừa đặt'],
+    ['/tai-khoan/don-hang/' + code, 200, 'Chi tiết đơn vừa đặt'],
+    ['/tra-cuu-don-hang?code=' + code, 200, 'Tra cứu đơn vừa đặt'],
+  );
   await checkRoutes(CUSTOMER_ROUTES, customerJar, '2. Cổng khách hàng (đã đăng nhập)');
 } catch (err) {
   bad('Đăng nhập khách hàng', err.message);
 }
 
 try {
-  const adminJar = await login(ADMIN);
+  const adminJar = await login(ADMIN, '/admin/dang-nhap');
   await checkRoutes(ADMIN_ROUTES, adminJar, '3. Cổng quản trị (đã đăng nhập admin)');
 } catch (err) {
   bad('Đăng nhập admin', err.message);

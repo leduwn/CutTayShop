@@ -36,10 +36,6 @@ export function renderAccountIndex(model) {
   const inner = `      <div class="account-welcome-banner">
         <div>
           <h1 class="welcome-title">Xin chào, ${esc(model.customerName)}!</h1>
-          <p class="welcome-sub">Chào mừng bạn trở lại với CutTayShop. Bạn đang có <strong>${model.rewardPoints} điểm</strong> thưởng CutTayShop+.</p>
-        </div>
-        <div class="tier-pill-gold">
-          <span>👑 ${esc(model.membershipTier)}</span>
         </div>
       </div>
 
@@ -51,10 +47,6 @@ export function renderAccountIndex(model) {
         <div class="metric-card">
           <div class="metric-val">${model.voucherCount}</div>
           <div class="metric-label">Voucher khả dụng</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-val">${model.rewardPoints}</div>
-          <div class="metric-label">Điểm CutTay+ tích lũy</div>
         </div>
       </div>
 
@@ -241,41 +233,32 @@ ${items}
 
 /* -------------------------------------------------------------- địa chỉ */
 
-export function renderAccountAddresses(addresses) {
-  const cards = addresses.map((addr) => `
-            <div class="address-item-card" style="padding: 20px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-secondary); display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
-              <div>
-                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-                  <strong style="font-size: 1rem;">${esc(addr.receiverName)}</strong>
-                  <span class="text-muted">• ${esc(addr.phoneNumber)}</span>
-                  <span class="badge-capsule badge-subtle">${esc(addr.label)}</span>
-                  ${addr.isDefault ? '<span class="badge-capsule badge-mint">Mặc định</span>' : ''}
-                </div>
-                <p style="color: var(--color-text-secondary); font-size: 0.9375rem; margin: 0;">${esc(addr.fullAddress)}</p>
-              </div>
-              <div style="display: flex; gap: 8px;">
-                <button type="button" class="btn-pill btn-pill-secondary btn-sm" onclick="alert('Chế độ Demo: Đã mở form chỉnh sửa địa chỉ.')">Sửa</button>
-              </div>
-            </div>`).join('\n');
-
-  const inner = `      <div class="account-section-card">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-          <div>
-            <h1 class="card-title" style="margin-bottom: 4px;">Sổ địa chỉ nhận hàng</h1>
-            <p class="text-muted">Quản lý các địa chỉ giao hàng để thanh toán nhanh chóng hơn.</p>
-          </div>
-          <button type="button" class="btn-pill btn-pill-primary btn-sm" onclick="alert('Chức năng thêm địa chỉ mới đang ở chế độ Demo.')">
-            + Thêm địa chỉ mới
-          </button>
-        </div>
-
-        <div class="address-cards-list" style="display: flex; flex-direction: column; gap: 16px;">
-${cards}
-        </div>
-      </div>`;
-
+export function renderAccountAddresses(addresses, errorMessage) {
+  const form = (address = {}) => `<form action="/tai-khoan/dia-chi" method="post" class="account-section-card" style="margin-top: 16px;">
+    <input type="hidden" name="id" value="${address.id || ''}" />
+    <h2 class="card-title">${address.id ? 'Chỉnh sửa địa chỉ' : 'Thêm địa chỉ'}</h2>
+    <label class="form-group">Tên người nhận
+      <input class="form-control" name="receiverName" autocomplete="name" value="${esc(address.receiverName || '')}" maxlength="120" required />
+    </label>
+    <label class="form-group">Điện thoại
+      <input class="form-control" name="phoneNumber" type="tel" autocomplete="tel" value="${esc(address.phoneNumber || '')}" maxlength="25" required />
+    </label>
+    <label class="form-group">Địa chỉ đầy đủ
+      <input class="form-control" name="fullAddress" autocomplete="street-address" value="${esc(address.fullAddress || '')}" maxlength="300" required />
+    </label>
+    <label class="form-group">Nhãn địa chỉ
+      <input class="form-control" name="label" value="${esc(address.label || '')}" placeholder="Nhà riêng" maxlength="50" />
+    </label>
+    <button type="submit" class="btn-pill btn-pill-primary">Lưu địa chỉ</button>
+    ${address.id ? '<button type="submit" name="action" value="delete" formnovalidate class="btn-pill btn-pill-secondary">Xóa địa chỉ</button>' : ''}
+  </form>`;
+  const inner = `<h1 class="card-title">Sổ địa chỉ nhận hàng</h1>
+    ${errorMessage ? alert('danger', errorMessage) : ''}
+    ${addresses.map(form).join('')}
+    ${form()}`;
   return layout({ title: 'Sổ Địa Chỉ — CutTayShop', body: accountShell('Addresses', inner) });
 }
+
 
 /* -------------------------------------------------------------- voucher */
 
@@ -297,7 +280,7 @@ export function renderAccountVouchers(coupons) {
                 <p class="ticket-desc">${esc(coupon.description)}</p>
                 <div class="ticket-meta">
                   <span class="ticket-hsd">HSD: ${dmy(coupon.validUntil)}</span>
-                  <a href="/gio-hang" class="btn-pill btn-pill-primary btn-sm" style="margin-left: auto;">Dùng ngay</a>
+                  <a href="/gio-hang?coupon=${encodeURIComponent(coupon.code)}" class="btn-pill btn-pill-primary btn-sm" style="margin-left: auto;">Dùng ngay</a>
                 </div>
               </div>
             </div>`;
@@ -308,7 +291,7 @@ export function renderAccountVouchers(coupons) {
         <p class="text-muted" style="margin-bottom: 24px;">Các voucher đang có hiệu lực trong tài khoản của bạn.</p>
 
         <div class="coupons-grid">
-${cards}
+${cards || '<p>Bạn chưa có voucher phù hợp đang hiệu lực.</p>'}
         </div>
       </div>`;
 
@@ -317,69 +300,13 @@ ${cards}
 
 /* -------------------------------------------------------------- hội viên */
 
-export function renderAccountLoyalty() {
-  const inner = `      <div class="account-section-card">
-        <div class="loyalty-header-banner" style="background: linear-gradient(135deg, #1e293b, #0f172a); color: white; padding: 32px; border-radius: var(--radius-lg); margin-bottom: 32px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
-            <div>
-              <div class="badge-capsule" style="background: rgba(255,255,255,0.15); color: #facc15; margin-bottom: 8px;">👑 Hạng Thành Viên</div>
-              <h1 style="font-size: 1.75rem; font-weight: 800; margin: 0; color: #facc15;">CutTayShop+ VÀNG</h1>
-              <p style="margin-top: 8px; color: #94a3b8;">Tích lũy thêm 750 điểm nữa để lên hạng <strong>Kim Cương</strong></p>
-            </div>
-            <div style="text-align: right;">
-              <div style="font-size: 0.875rem; color: #94a3b8;">ĐIỂM HIỆN CÓ</div>
-              <div style="font-size: 2.5rem; font-weight: 800; color: white;">1.250</div>
-            </div>
-          </div>
-
-          <div style="margin-top: 24px;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.8125rem; margin-bottom: 6px; color: #cbd5e1;">
-              <span>Vàng (1.000 điểm)</span>
-              <span>Kim Cương (2.000 điểm)</span>
-            </div>
-            <div style="height: 8px; background: rgba(255,255,255,0.2); border-radius: 4px; overflow: hidden;">
-              <div style="width: 62.5%; height: 100%; background: #facc15; border-radius: 4px;"></div>
-            </div>
-          </div>
-        </div>
-
-        <h2 class="section-title">Đặc quyền hạng Vàng của bạn</h2>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px;">
-          <div style="padding: 20px; background: var(--color-bg-secondary); border-radius: var(--radius-md); border: 1px solid var(--color-border);">
-            <div style="font-size: 2rem; margin-bottom: 8px;">🚚</div>
-            <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 4px;">4 Mã Freeship / Tháng</h3>
-            <p style="font-size: 0.8125rem; color: var(--color-text-secondary); margin: 0;">Áp dụng cho mọi đơn hàng toàn quốc.</p>
-          </div>
-
-          <div style="padding: 20px; background: var(--color-bg-secondary); border-radius: var(--radius-md); border: 1px solid var(--color-border);">
-            <div style="font-size: 2rem; margin-bottom: 8px;">🎁</div>
-            <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 4px;">Quà tặng sinh nhật 100k</h3>
-            <p style="font-size: 0.8125rem; color: var(--color-text-secondary); margin: 0;">Voucher tự động gửi vào ví trong tháng sinh nhật.</p>
-          </div>
-
-          <div style="padding: 20px; background: var(--color-bg-secondary); border-radius: var(--radius-md); border: 1px solid var(--color-border);">
-            <div style="font-size: 2rem; margin-bottom: 8px;">⚡</div>
-            <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 4px;">Ưu tiên CSKH 1-1</h3>
-            <p style="font-size: 0.8125rem; color: var(--color-text-secondary); margin: 0;">Kết nối chuyên viên hỗ trợ trong 30 giây.</p>
-          </div>
-        </div>
-      </div>`;
-
-  return layout({
-    title: 'Đặc Quyền Hội Viên CutTayShop+ — CutTayShop',
-    body: accountShell('Loyalty', inner),
-  });
-}
-
-/* -------------------------------------------------------------- hồ sơ */
-
 export function renderAccountProfile({ profile, successMessage, errorMessage }) {
   const success = successMessage ? alert('success', successMessage) : '';
   const error = errorMessage ? alert('danger', errorMessage) : '';
 
   const inner = `      <div class="account-section-card">
         <h1 class="card-title" style="margin-bottom: 8px;">Thông tin hồ sơ cá nhân</h1>
-        <p class="text-muted" style="margin-bottom: 24px;">Quản lý thông tin tài khoản để bảo mật và nhận quà sinh nhật từ CutTayShop.</p>
+        <p class="text-muted" style="margin-bottom: 24px;">Cập nhật thông tin liên hệ của bạn.</p>
 
         ${success}
         ${error}
@@ -397,7 +324,7 @@ export function renderAccountProfile({ profile, successMessage, errorMessage }) 
 
           <div class="form-group" style="margin-bottom: 16px;">
             <label class="form-label">Email</label>
-            <input type="email" name="email" class="form-control" value="${esc(profile.email)}" required />
+            <input type="email" name="email" class="form-control" value="${esc(profile.email)}" readonly />
           </div>
 
           <div class="form-group" style="margin-bottom: 24px;">
@@ -430,17 +357,17 @@ export function renderAccountChangePassword({ successMessage, errorMessage }) {
         <form action="/tai-khoan/doi-mat-khau" method="post" style="max-width: 500px;">
           <div class="form-group" style="margin-bottom: 16px;">
             <label class="form-label">Mật khẩu hiện tại <span class="required">*</span></label>
-            <input type="password" name="currentPassword" class="form-control" placeholder="••••••••" required />
+            <input type="password" name="currentPassword" class="form-control" autocomplete="current-password" maxlength="128" placeholder="••••••••" required />
           </div>
 
           <div class="form-group" style="margin-bottom: 16px;">
             <label class="form-label">Mật khẩu mới <span class="required">*</span></label>
-            <input type="password" name="newPassword" class="form-control" placeholder="Tối thiểu 6 ký tự" required />
+            <input type="password" name="newPassword" class="form-control" autocomplete="new-password" minlength="12" maxlength="128" required />
           </div>
 
           <div class="form-group" style="margin-bottom: 24px;">
             <label class="form-label">Xác nhận mật khẩu mới <span class="required">*</span></label>
-            <input type="password" name="confirmPassword" class="form-control" placeholder="Nhập lại mật khẩu mới" required />
+            <input type="password" name="confirmPassword" class="form-control" autocomplete="new-password" minlength="12" maxlength="128" required />
           </div>
 
           <button type="submit" class="btn-pill btn-pill-primary btn-pill-lg">
@@ -455,26 +382,35 @@ export function renderAccountChangePassword({ successMessage, errorMessage }) {
 /* -------------------------------------------------------------- đánh giá */
 
 export function renderAccountReviews(products) {
-  const rows = products.slice(0, 3).map((prod) => `
+  const rows = products.map((prod) => `
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-secondary); flex-wrap: wrap; gap: 16px;">
               <div style="display: flex; align-items: center; gap: 16px;">
                 <img src="${esc(prod.imageUrl)}" alt="${esc(prod.name)}" style="width: 60px; height: 60px; object-fit: cover; border-radius: var(--radius-sm);" />
                 <div>
                   <a href="/san-pham/${esc(prod.slug)}" style="font-weight: 600; color: var(--color-text-primary);">${esc(prod.name)}</a>
-                  <div style="font-size: 0.8125rem; color: var(--color-text-muted);">Đã mua vào 20/02/2026</div>
                 </div>
               </div>
-              <button type="button" class="btn-pill btn-pill-primary btn-sm" onclick="alert('Cảm ơn bạn! Đã mở form đánh giá sản phẩm trong chế độ Demo.')">
-                ⭐ Viết đánh giá (+50 điểm)
-              </button>
+              ${prod.reviewed ? '<span>Đã gửi đánh giá</span>' : `<form method="post" action="/api/v1/reviews" data-review-form style="width: 100%;">
+                <input type="hidden" name="productId" value="${prod.id}" />
+                <label>Điểm đánh giá
+                  <select name="rating" class="form-control">
+                    <option value="5">5 sao</option><option value="4">4 sao</option><option value="3">3 sao</option><option value="2">2 sao</option><option value="1">1 sao</option>
+                  </select>
+                </label>
+                <label>Nội dung
+                  <textarea name="comment" class="form-control" rows="3" minlength="5" maxlength="2000" required></textarea>
+                </label>
+                <button type="submit" class="btn-pill btn-pill-primary btn-sm">Gửi đánh giá</button>
+                <p role="status" data-review-status></p>
+              </form>`}
             </div>`).join('\n');
 
   const inner = `      <div class="account-section-card">
         <h1 class="card-title" style="margin-bottom: 8px;">Đánh giá sản phẩm</h1>
-        <p class="text-muted" style="margin-bottom: 24px;">Chia sẻ trải nghiệm thực tế để nhận điểm thưởng CutTayShop+.</p>
+        <p class="text-muted" style="margin-bottom: 24px;">Sản phẩm từ các đơn đã giao của bạn.</p>
 
         <div class="reviews-products-list" style="display: flex; flex-direction: column; gap: 16px;">
-${rows}
+${rows || '<p>Bạn chưa có sản phẩm nào đã nhận để đánh giá.</p>'}
         </div>
       </div>`;
 
@@ -494,175 +430,78 @@ ${inner}
   });
 }
 
-export function renderLogin({ errorMessage, registerSuccess, successMessage, returnUrl }) {
-  const error = errorMessage ? alert('danger', errorMessage) : '';
-  const regOk = registerSuccess ? alert('success', registerSuccess) : '';
-  const ok = successMessage ? alert('success', successMessage) : '';
-
-  return authShell('Đăng Nhập Tài Khoản — CutTayShop', `    <div class="auth-card-header">
-      <div class="badge-capsule badge-mint" style="margin-bottom: 12px;">CutTayShop ID</div>
-      <h1 class="auth-title">Chào mừng trở lại!</h1>
-      <p class="auth-subtitle">Đăng nhập để theo dõi đơn hàng và tận hưởng đặc quyền CutTayShop+</p>
+export function renderLogin({ errorMessage, registerSuccess, successMessage, returnUrl, identifier } = {}) {
+  return authShell('Đăng nhập — CutTayShop', `<div class="auth-card-header">
+    <h1 class="auth-title">Chào mừng trở lại!</h1>
+    <p class="auth-subtitle">Đăng nhập để quản lý tài khoản và theo dõi đơn hàng.</p>
+  </div>
+  ${registerSuccess ? alert('success', registerSuccess) : ''}
+  ${successMessage ? alert('success', successMessage) : ''}
+  ${errorMessage ? alert('danger', errorMessage) : ''}
+  <form action="/dang-nhap" method="post">
+    <input type="hidden" name="returnUrl" value="${esc(returnUrl || '')}" />
+    <div class="form-group" style="margin-bottom: 16px;">
+      <label class="form-label" for="login-email">Email</label>
+      <input id="login-email" name="identifier" class="form-control" type="email" autocomplete="username" value="${esc(identifier || '')}" maxlength="254" required />
     </div>
-
-    <div class="demo-auth-hint" style="background: var(--color-bg-secondary); padding: 12px 16px; border-radius: var(--radius-md); font-size: 0.8125rem; color: var(--color-text-secondary); margin-bottom: 20px;">
-      💡 <strong>Chế độ Demo:</strong> Bạn có thể dùng bất kỳ email và mật khẩu mẫu nào (hoặc nhấn đăng nhập ngay) để trải nghiệm giao diện tài khoản.
+    <div class="form-group" style="margin-bottom: 16px;">
+      <label class="form-label" for="login-password">Mật khẩu</label>
+      <input id="login-password" name="password" class="form-control" type="password" autocomplete="current-password" maxlength="128" required />
     </div>
-
-    ${regOk}
-    ${ok}
-    ${error}
-
-    <form action="/dang-nhap" method="post">
-      <input type="hidden" name="returnUrl" value="${esc(returnUrl || '')}" />
-
-      <div class="form-group" style="margin-bottom: 16px;">
-        <label class="form-label">Email hoặc Số điện thoại <span class="required">*</span></label>
-        <input name="identifier" class="form-control" placeholder="nguyenvanan@gmail.com" value="nguyenvanan@gmail.com" required />
-      </div>
-
-      <div class="form-group" style="margin-bottom: 16px;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <label class="form-label">Mật khẩu <span class="required">*</span></label>
-          <a href="/quen-mat-khau" style="font-size: 0.8125rem; color: var(--color-primary);">Quên mật khẩu?</a>
-        </div>
-        <input name="password" class="form-control" type="password" placeholder="••••••••" value="demo123456" required />
-      </div>
-
-      <div class="form-group" style="margin-bottom: 20px; display: flex; align-items: center; gap: 8px;">
-        <input type="checkbox" name="rememberMe" id="RememberMe" value="true" checked />
-        <label for="RememberMe" style="font-size: 0.875rem; cursor: pointer;">Ghi nhớ đăng nhập</label>
-      </div>
-
-      <button type="submit" class="btn-pill btn-pill-primary btn-block btn-pill-lg">
-        Đăng nhập ngay →
-      </button>
-
-      <div class="auth-divider" style="text-align: center; margin: 24px 0; position: relative;">
-        <span style="background: var(--color-bg-primary); padding: 0 12px; color: var(--color-text-muted); font-size: 0.8125rem;">hoặc</span>
-      </div>
-
-      <a href="/dang-nhap-google" class="btn-pill btn-pill-secondary btn-block" style="display: flex; justify-content: center; align-items: center; gap: 8px;">
-        <span>🌐 Tiếp tục với Google (1-Click)</span>
-      </a>
-
-      <div style="text-align: center; margin-top: 24px; font-size: 0.875rem; color: var(--color-text-secondary);">
-        Chưa có tài khoản? <a href="/dang-ky" style="color: var(--color-primary); font-weight: 600;">Đăng ký ngay</a> nhận voucher 20k
-      </div>
-    </form>`);
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 20px;">
+      <label><input type="checkbox" name="rememberMe" value="true" /> Ghi nhớ đăng nhập</label>
+      <a href="/quen-mat-khau" style="color: var(--color-primary);">Quên mật khẩu?</a>
+    </div>
+    <button type="submit" class="btn-pill btn-pill-primary btn-pill-lg" style="width: 100%;">Đăng nhập</button>
+  </form>
+  <p style="text-align: center; margin-top: 24px;">
+    Chưa có tài khoản? <a href="/dang-ky" style="color: var(--color-primary); font-weight: 600;">Đăng ký</a>
+  </p>`);
 }
 
-export function renderRegister({ errors = {} } = {}) {
-  const field = (name, label, type, placeholder, extra = '') => {
-    const err = errors[name] ? `<span class="field-validation-error">${esc(errors[name])}</span>` : '';
-    return `      <div class="form-group" style="margin-bottom: 16px;">
-        <label class="form-label">${label} <span class="required">*</span></label>
-        <input name="${name}" class="form-control" type="${type}" placeholder="${placeholder}" required${extra} />
-        ${err}
-      </div>`;
-  };
+export function renderRegister({ errors = {}, values = {} } = {}) {
+  const field = (name, label, type, autocomplete, constraints) => `<div class="form-group" style="margin-bottom: 16px;">
+    <label class="form-label" for="register-${name}">${label}</label>
+    <input id="register-${name}" name="${name}" type="${type}" class="form-control" autocomplete="${autocomplete}" ${constraints}${type === 'password' ? '' : ` value="${esc(values[name] || '')}"`} required />
+    ${errors[name] ? `<span class="field-validation-error">${esc(errors[name])}</span>` : ''}
+  </div>`;
 
-  return authShell('Đăng Ký Tài Khoản Mới — CutTayShop', `    <div class="auth-card-header">
-      <div class="badge-capsule badge-peach" style="margin-bottom: 12px;">Ưu đãi thành viên mới</div>
-      <h1 class="auth-title">Tạo tài khoản CutTayShop</h1>
-      <p class="auth-subtitle">Nhận ngay voucher 20.000đ và tích điểm nâng hạng thành viên</p>
-    </div>
-
-    <form action="/dang-ky" method="post">
-${field('fullName', 'Họ và tên', 'text', 'Ví dụ: Nguyễn Văn An')}
-${field('email', 'Địa chỉ Email', 'email', 'an.nguyen@example.com')}
-${field('phoneNumber', 'Số điện thoại', 'text', '0988 123 456')}
-${field('password', 'Mật khẩu', 'password', 'Tối thiểu 6 ký tự')}
-${field('confirmPassword', 'Xác nhận mật khẩu', 'password', 'Nhập lại mật khẩu')}
-
-      <button type="submit" class="btn-pill btn-pill-primary btn-block btn-pill-lg">
-        Đăng ký tài khoản →
-      </button>
-
-      <div style="text-align: center; margin-top: 24px; font-size: 0.875rem; color: var(--color-text-secondary);">
-        Đã có tài khoản? <a href="/dang-nhap" style="color: var(--color-primary); font-weight: 600;">Đăng nhập ngay</a>
-      </div>
-    </form>`);
+  return authShell('Đăng ký — CutTayShop', `<div class="auth-card-header">
+    <h1 class="auth-title">Tạo tài khoản CutTayShop</h1>
+  </div>
+  <form action="/dang-ky" method="post">
+    ${field('fullName', 'Họ và tên', 'text', 'name', 'maxlength="120"')}
+    ${field('email', 'Email', 'email', 'email', 'maxlength="254"')}
+    ${field('phoneNumber', 'Số điện thoại', 'tel', 'tel', 'maxlength="25"')}
+    ${field('password', 'Mật khẩu (từ 12 ký tự)', 'password', 'new-password', 'minlength="12" maxlength="128"')}
+    ${field('confirmPassword', 'Xác nhận mật khẩu', 'password', 'new-password', 'minlength="12" maxlength="128"')}
+    <button type="submit" class="btn-pill btn-pill-primary btn-pill-lg" style="width: 100%;">Đăng ký</button>
+  </form>
+  <p style="text-align: center; margin-top: 24px;">Đã có tài khoản? <a href="/dang-nhap">Đăng nhập</a></p>`);
 }
 
-export function renderForgotPassword({ successMessage, demoResetLink, errors = {} }) {
-  const err = errors.email ? `<span class="field-validation-error">${esc(errors.email)}</span>` : '';
-  const success = successMessage
-    ? `<div class="alert alert-success" style="margin-bottom: 20px;">
-        ${esc(successMessage)}
-        ${demoResetLink ? `<div style="margin-top: 12px;"><a href="${esc(demoResetLink)}" class="btn-pill btn-pill-primary btn-sm">Bấm vào đây để tiếp tục Demo →</a></div>` : ''}
-      </div>`
-    : '';
-
-  return authShell('Quên Mật Khẩu — CutTayShop', `    <div class="auth-card-header">
-      <div class="badge-capsule badge-sky" style="margin-bottom: 12px;">Khôi phục quyền truy cập</div>
-      <h1 class="auth-title">Quên mật khẩu?</h1>
-      <p class="auth-subtitle">Nhập email đăng ký của bạn để nhận liên kết đặt lại mật khẩu an toàn.</p>
-    </div>
-
-    ${success}
-
-    <form action="/quen-mat-khau" method="post">
-      <div class="form-group" style="margin-bottom: 20px;">
-        <label class="form-label">Email tài khoản <span class="required">*</span></label>
-        <input name="email" class="form-control" type="email" placeholder="an.nguyen@example.com" value="an.nguyen@example.com" required />
-        ${err}
-      </div>
-
-      <button type="submit" class="btn-pill btn-pill-primary btn-block btn-pill-lg">
-        Gửi liên kết khôi phục →
-      </button>
-
-      <div style="text-align: center; margin-top: 24px; font-size: 0.875rem;">
-        <a href="/dang-nhap" style="color: var(--color-text-secondary);">← Quay lại trang đăng nhập</a>
-      </div>
-    </form>`);
+export function renderForgotPassword() {
+  return authShell('Khôi phục mật khẩu — CutTayShop', `<div class="auth-card-header">
+    <h1 class="auth-title">Quên mật khẩu?</h1>
+    <p class="auth-subtitle">Liên hệ cửa hàng và cung cấp email tài khoản. Quản trị viên sẽ xác minh yêu cầu trước khi cấp liên kết đặt lại dùng một lần.</p>
+  </div>
+  <a href="/lien-he" class="btn-pill btn-pill-primary">Liên hệ hỗ trợ</a>
+  <a href="/dang-nhap" class="btn-pill btn-pill-secondary">Quay lại đăng nhập</a>`);
 }
 
-export function renderResetPassword({ token, errors = {} }) {
-  const errNew = errors.newPassword ? `<span class="field-validation-error">${esc(errors.newPassword)}</span>` : '';
-  const errConfirm = errors.confirmPassword ? `<span class="field-validation-error">${esc(errors.confirmPassword)}</span>` : '';
-
-  return authShell('Đặt Lại Mật Khẩu — CutTayShop', `    <div class="auth-card-header">
-      <div class="badge-capsule badge-mint" style="margin-bottom: 12px;">Mật khẩu mới</div>
-      <h1 class="auth-title">Thiết lập mật khẩu mới</h1>
-      <p class="auth-subtitle">Vui lòng nhập mật khẩu mới an toàn với tối thiểu 6 ký tự.</p>
-    </div>
-
-    <form action="/dat-lai-mat-khau" method="post">
-      <input type="hidden" name="token" value="${esc(token || 'DEMO-TOKEN')}" />
-
-      <div class="form-group" style="margin-bottom: 16px;">
-        <label class="form-label">Mật khẩu mới <span class="required">*</span></label>
-        <input name="newPassword" class="form-control" type="password" placeholder="Tối thiểu 6 ký tự" required />
-        ${errNew}
-      </div>
-
-      <div class="form-group" style="margin-bottom: 24px;">
-        <label class="form-label">Xác nhận mật khẩu mới <span class="required">*</span></label>
-        <input name="confirmPassword" class="form-control" type="password" placeholder="Nhập lại mật khẩu mới" required />
-        ${errConfirm}
-      </div>
-
-      <button type="submit" class="btn-pill btn-pill-primary btn-block btn-pill-lg">
-        Xác nhận đặt lại mật khẩu →
-      </button>
-    </form>`);
-}
-
-export function renderVerifyEmail() {
-  return authShell('Xác Minh Email — CutTayShop', `    <div class="auth-card-header">
-      <div class="badge-capsule badge-mint" style="margin-bottom: 12px;">Kích hoạt tài khoản</div>
-      <h1 class="auth-title">Kiểm tra hộp thư của bạn</h1>
-      <p class="auth-subtitle">Chúng tôi đã gửi một liên kết xác minh tới email đăng ký của bạn.</p>
-    </div>
-
-    <div style="background: var(--color-bg-secondary); padding: 20px; border-radius: var(--radius-md); font-size: 0.9375rem; color: var(--color-text-secondary); line-height: 1.6;">
-      <p style="margin-bottom: 12px;">📧 Mở email và bấm vào nút <strong>“Xác minh email”</strong> để hoàn tất kích hoạt tài khoản CutTayShop.</p>
-      <p style="margin: 0;">Nếu không nhận được email sau 5 phút, vui lòng kiểm tra thư mục Spam hoặc liên hệ hotline <strong>1900 8888</strong>.</p>
-    </div>
-
-    <div style="text-align: center; margin-top: 24px; font-size: 0.875rem;">
-      <a href="/dang-nhap" style="color: var(--color-primary); font-weight: 600;">← Quay lại trang đăng nhập</a>
-    </div>`);
+export function renderResetPassword({ token, errorMessage } = {}) {
+  return authShell('Đặt lại mật khẩu — CutTayShop', `<div class="auth-card-header">
+    <h1 class="auth-title">Đặt lại mật khẩu</h1>
+  </div>
+  ${errorMessage ? alert('danger', errorMessage) : ''}
+  ${token ? `<form method="post" action="/dat-lai-mat-khau">
+    <input type="hidden" name="token" value="${esc(token)}" />
+    <label class="form-group">Mật khẩu mới
+      <input name="newPassword" class="form-control" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />
+    </label>
+    <label class="form-group">Xác nhận mật khẩu
+      <input name="confirmPassword" class="form-control" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />
+    </label>
+    <button type="submit" class="btn-pill btn-pill-primary">Đặt lại mật khẩu</button>
+  </form>` : `<p>Liên kết đã hết hạn hoặc đã được dùng.</p><a href="/quen-mat-khau">Yêu cầu hỗ trợ</a>`}`);
 }

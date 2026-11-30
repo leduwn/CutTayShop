@@ -1,9 +1,8 @@
 /** Trang chủ — chuyển từ Views/Home/Index.cshtml */
-import { esc, n0, isoRoundTrip } from '../format.mjs';
+import { esc, n0 } from '../format.mjs';
 import { layout, productCard } from './partials.mjs';
 
 export function renderHome(model) {
-  const countdownEnd = isoRoundTrip(model.dealCountdown.endTime);
 
   const banners = model.promoBanners.map((banner) => `
           <aside class="promo-banner-card promo-card-${banner.id} promo-banner-${banner.id}" style="--banner-accent-bg: ${esc(banner.bgColorHex)}; background-color: ${esc(banner.bgColorHex)};">
@@ -197,16 +196,8 @@ ${trust}
     <div class="section-header">
       <div class="section-header-left">
         <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-          <h2 class="section-title">⚡ Deal Hot Hôm Nay</h2>
-          <div class="countdown-clock" data-countdown-end="${esc(countdownEnd)}">
-            <span class="countdown-box" data-hours>23</span>
-            <span class="countdown-divider">:</span>
-            <span class="countdown-box" data-mins>59</span>
-            <span class="countdown-divider">:</span>
-            <span class="countdown-box" data-secs>59</span>
-          </div>
+          <h2 class="section-title">⚡ Ưu đãi đang có</h2>
         </div>
-        <p class="section-subtitle">${esc(model.dealCountdown.subtitle)}</p>
       </div>
       <a href="/deals" class="section-view-all">
         <span>Xem tất cả deal</span>
@@ -243,41 +234,6 @@ ${model.featuredProducts.map((p) => `      ${productCard(p)}`).join('\n')}
 </section>
 
 <!-- =====================================================================
-     6. CUTTAYSHOP+ MEMBERSHIP
-     ===================================================================== -->
-<section class="container-custom" aria-label="Gói thành viên CutTayShop+">
-  <div class="membership-banner">
-    <div class="membership-content">
-      <div class="membership-tag">👑 CutTayShop+ Member Club</div>
-      <h3 class="membership-title">Đặc quyền mua sắm không giới hạn</h3>
-      <p style="font-size: 0.9375rem; color: #CBD5E1; line-height: 1.6;">
-        Trở thành hội viên để tận hưởng hàng loạt ưu đãi độc quyền: tích điểm thưởng hội viên, ưu đãi giao hàng hội viên và voucher quà tặng vào ngày sinh nhật.
-      </p>
-      <div class="membership-perks">
-        <div class="membership-perk-item">
-          <span>✓</span>
-          <span>Ưu đãi giao hàng hội viên</span>
-        </div>
-        <div class="membership-perk-item">
-          <span>✓</span>
-          <span>Tích điểm thưởng hội viên</span>
-        </div>
-        <div class="membership-perk-item">
-          <span>✓</span>
-          <span>Ưu tiên hỗ trợ 24/7</span>
-        </div>
-      </div>
-    </div>
-    <div>
-      <a href="/tai-khoan/cuttayshop-plus" class="btn-pill btn-pill-mint btn-pill-lg">
-        <span>Tham gia ngay</span>
-        <span>→</span>
-      </a>
-    </div>
-  </div>
-</section>
-
-<!-- =====================================================================
      7. HÀNG MỚI VỀ
      ===================================================================== -->
 <section class="products-section" aria-label="Hàng mới về">
@@ -297,43 +253,7 @@ ${model.featuredProducts.map((p) => `      ${productCard(p)}`).join('\n')}
 ${model.newArrivals.map((p) => `      ${productCard(p)}`).join('\n')}
     </div>
   </div>
-</section>
-
-<!-- =====================================================================
-     8. NEWSLETTER
-     ===================================================================== -->
-<section class="container-custom" aria-label="Đăng ký nhận tin">
-  <div class="newsletter-card">
-    <div>
-      <h3 style="font-size: 1.5rem; font-weight: 800; color: var(--color-text-primary); margin-bottom: 8px;">
-        Nhận voucher 50.000₫ cho đơn hàng đầu tiên
-      </h3>
-      <p style="font-size: 0.9375rem; color: var(--color-text-muted);">
-        Đăng ký email để nhận thông tin deal flash sale và sản phẩm mới nhất từ CutTayShop.
-      </p>
-    </div>
-    <div style="flex: 1; max-width: 480px;">
-      <form class="newsletter-form" id="newsletter-form" onsubmit="event.preventDefault(); const status = document.getElementById('newsletter-status'); if (status) { status.style.display = 'block'; this.reset(); }">
-        <input type="email" class="newsletter-input" placeholder="Nhập địa chỉ email của bạn..." required aria-label="Địa chỉ email nhận khuyến mãi" />
-        <button type="submit" class="btn-pill btn-pill-primary" style="flex-shrink: 0;">Đăng ký ngay</button>
-      </form>
-      <div id="newsletter-status" style="display: none; margin-top: 10px; font-size: 0.875rem; color: var(--color-primary); font-weight: 600;" role="status" aria-live="polite">
-        Cảm ơn bạn! (Đây là giao diện demo, thông tin chưa được lưu vào hệ thống)
-      </div>
-    </div>
-  </div>
 </section>`;
 
   return layout({ title: 'Trang chủ', body, active: 'home' });
-}
-
-/** Trang Privacy mặc định của template — giữ để khớp route. */
-export function renderPrivacy() {
-  return layout({
-    title: 'Privacy Policy',
-    body: `<div class="container-custom" style="padding: 48px 0;">
-  <h1>Privacy Policy</h1>
-  <p>Use this page to detail your site's privacy policy.</p>
-</div>`,
-  });
 }

@@ -2,10 +2,19 @@
  * Xác thực thật: băm mật khẩu bằng scrypt (built-in crypto) và quản lý phiên
  * đăng nhập lưu trong SQLite. Không dùng thư viện ngoài.
  */
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const KEY_LEN = 64;
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 ngày
+const REMEMBER_SECONDS = 60 * 60 * 24 * 7;
+export const MIN_PASSWORD_LENGTH = 12;
+
+export function validPassword(password) {
+  return typeof password === 'string' && password.length >= MIN_PASSWORD_LENGTH && password.length <= 128;
+}
+
+export function validEmail(value) {
+  return typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
 
 /** `scrypt$<saltHex>$<hashHex>` */
 export function hashPassword(plain) {
@@ -31,29 +40,36 @@ export function newSessionToken() {
   return randomBytes(32).toString('hex');
 }
 
-export function sessionExpiry() {
-  return new Date(Date.now() + SESSION_TTL_MS).toISOString();
+export function sessionExpiry(remember = false) {
+  return new Date(Date.now() + (remember ? REMEMBER_SECONDS : 43_200) * 1000).toISOString();
 }
 
 export const SESSION_COOKIE = 'cts_session';
-export const SESSION_MAX_AGE = Math.floor(SESSION_TTL_MS / 1000);
+const ADMIN_SESSION_COOKIE = 'cts_admin_session';
+
+export function tokenDigest(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
 
 /** Đọc cookie phiên từ header. */
-export function readSessionCookie(cookieHeader = '') {
+export function readSessionCookie(cookieHeader = '', admin = false) {
+  const name = admin ? ADMIN_SESSION_COOKIE : SESSION_COOKIE;
   for (const part of cookieHeader.split(';')) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
-    if (part.slice(0, idx).trim() === SESSION_COOKIE) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+    if (part.slice(0, idx).trim() === name) {
+      const token = part.slice(idx + 1).trim();
+      return /^[0-9a-f]{64}$/.test(token) ? token : null;
     }
   }
   return null;
 }
 
-export function sessionCookie(token, maxAge = SESSION_MAX_AGE) {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+export function sessionCookie(token, remember = false, secure = false, admin = false) {
+  const cookie = admin ? ADMIN_SESSION_COOKIE : SESSION_COOKIE;
+  return `${cookie}=${token}; Path=${admin ? '/admin' : '/'}; HttpOnly; SameSite=Lax${remember ? `; Max-Age=${REMEMBER_SECONDS}` : ''}${secure ? '; Secure' : ''}`;
 }
 
-export function clearSessionCookie() {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export function clearSessionCookie(secure = false, admin = false) {
+  return `${sessionCookie('', false, secure, admin)}; Max-Age=0`;
 }

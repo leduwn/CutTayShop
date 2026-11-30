@@ -3,7 +3,8 @@
  * Trả về object camelCase giống model C# để template JS dùng trực tiếp.
  */
 import { getDb, buildSearchText } from './db.mjs';
-import { removeDiacritics } from './format.mjs';
+import { n0, removeDiacritics } from './format.mjs';
+import { tokenDigest } from './auth.mjs';
 
 const db = () => getDb();
 
@@ -121,6 +122,7 @@ function mapOrder(r) {
   return {
     id: r.id,
     orderCode: r.order_code,
+    userId: r.user_id,
     createdAt: r.created_at,
     customerName: r.customer_name,
     phoneNumber: r.phone_number,
@@ -132,6 +134,7 @@ function mapOrder(r) {
     subtotal: r.subtotal,
     shippingFee: r.shipping_fee,
     discount: r.discount,
+    couponCode: r.coupon_code,
     totalAmount: r.subtotal + r.shipping_fee - r.discount,
     trackingNumber: r.tracking_number,
     note: r.note,
@@ -152,6 +155,8 @@ function mapCoupon(r) {
     validUntil: r.valid_until,
     isActive: !!r.is_active,
     categoryLimit: r.category_limit,
+    effect: r.effect,
+    audience: r.audience,
   };
 }
 
@@ -205,20 +210,6 @@ export function getPromoBanners() {
     bgColorHex: r.bg_color_hex,
     decorativeDoodleSvg: r.decorative_doodle_svg,
   }));
-}
-
-/** Tương đương DealCountdown: hết hạn vào cuối ngày thứ 3 tính từ hôm nay (UTC). */
-export function getDealCountdown() {
-  const now = new Date();
-  const end = new Date(Date.UTC(
-    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 2, 23, 59, 0,
-  ));
-  return {
-    endTime: end.toISOString(),
-    title: 'Deal hot hôm nay',
-    subtitle: 'Số lượng có hạn — Đừng bỏ lỡ!',
-    expiredMessage: 'Phiên ưu đãi đã kết thúc. Hẹn gặp lại quý khách vào phiên 12:00!',
-  };
 }
 
 /* ----------------------------------------------------------------- products */
@@ -409,44 +400,117 @@ export function getCouponByCode(code) {
   return r ? mapCoupon(r) : null;
 }
 
+export function isCurrentCoupon(coupon) {
+  const day = coupon?.validUntil?.slice(0, 10);
+  return Boolean(coupon?.isActive && /^\d{4}-\d{2}-\d{2}$/.test(day || '')
+    && Date.parse(day + 'T23:59:59.999+07:00') >= Date.now());
+}
+
+function couponAccess(coupon, userId) {
+  if (coupon.audience === 'all') return '';
+  if (!userId) return 'Hãy đăng nhập để kiểm tra điều kiện dùng mã.';
+  if (coupon.audience === 'gold') {
+    return getUserById(userId)?.customerTier === 'gold' ? '' : 'Mã này dành cho khách hạng Vàng.';
+  }
+  const hasOrder = db().prepare("SELECT 1 FROM orders WHERE user_id = ? AND archived = 0 AND status <> 'Đã hủy' LIMIT 1")
+    .get(userId);
+  return hasOrder ? 'Mã này chỉ dùng cho đơn hàng đầu tiên.' : '';
+}
+
+export function getAvailableCoupons(userId) {
+  return getCoupons().filter((coupon) => isCurrentCoupon(coupon) && !couponAccess(coupon, userId));
+}
+
+export function evaluateCartCoupon(cart, code, userId = null) {
+  const coupon = getCouponByCode(code);
+  if (!isCurrentCoupon(coupon)) return { success: false, message: 'Mã giảm giá không hợp lệ hoặc đã hết hạn.' };
+  const accessError = couponAccess(coupon, userId);
+  if (accessError) return { success: false, message: accessError };
+  const eligible = coupon.categoryLimit && coupon.categoryLimit !== 'Tất cả'
+    ? cart.items.filter((item) => item.categorySlug === coupon.categoryLimit).reduce((sum, item) => sum + item.lineTotal, 0)
+    : cart.subtotal;
+  if (eligible <= 0 || eligible < coupon.minOrderValue) {
+    return { success: false, message: `Sản phẩm đủ điều kiện phải có giá trị từ ${n0(coupon.minOrderValue)} ₫ để dùng mã.` };
+  }
+  const shippingFee = getShippingFee(cart.subtotal);
+  const discountBase = coupon.effect === 'shipping' ? shippingFee : eligible;
+  if (coupon.effect === 'shipping' && !shippingFee) {
+    return { success: false, message: 'Đơn này đã được miễn phí vận chuyển.' };
+  }
+  const discount = coupon.discountPercent
+    ? Math.min(coupon.discountAmount || discountBase, Math.round(discountBase * coupon.discountPercent / 100))
+    : coupon.discountAmount;
+  const discountAmount = Math.max(0, Math.min(discountBase, discount));
+  return {
+    success: true, code: coupon.code, message: `Đã áp dụng ${coupon.code}.`,
+    discountAmount, discountPercent: coupon.discountPercent, minOrderValue: coupon.minOrderValue, effect: coupon.effect,
+    subtotal: cart.subtotal, shippingFee, total: cart.subtotal + shippingFee - discountAmount,
+  };
+}
+
+export function getShippingFee(subtotal) {
+  const threshold = Number(getSetting('freeship_threshold', '0'));
+  return threshold > 0 && subtotal >= threshold ? 0 : Math.max(0, Number(getSetting('default_shipping_fee', '30000')) || 0);
+}
+
 /* ------------------------------------------------------------------- orders */
 
 export function getOrders() {
-  return db().prepare('SELECT * FROM orders ORDER BY created_at DESC, id DESC').all().map(mapOrder);
+  return db().prepare('SELECT * FROM orders WHERE archived = 0 ORDER BY created_at DESC, id DESC').all().map(mapOrder);
 }
 
-export function getOrderByCode(code) {
+export function getUserOrders(userId) {
+  return db().prepare('SELECT * FROM orders WHERE archived = 0 AND user_id = ? ORDER BY created_at DESC, id DESC')
+    .all(userId).map(mapOrder);
+}
+
+export function getOrderByCode(code, userId) {
   if (!code) return null;
-  const r = db().prepare('SELECT * FROM orders WHERE lower(order_code) = lower(?) OR phone_number = ? LIMIT 1')
-    .get(code.trim(), code.trim());
+  const r = db().prepare('SELECT * FROM orders WHERE archived = 0 AND order_code = ? COLLATE NOCASE AND user_id = ?')
+    .get(code.trim(), userId);
   return r ? mapOrder(r) : null;
 }
 
 export function getOrderById(id) {
-  const r = db().prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  const r = db().prepare('SELECT * FROM orders WHERE id = ? AND archived = 0').get(id);
   return r ? mapOrder(r) : null;
 }
 
-/** Tạo đơn hàng mới từ form checkout (demo, không thanh toán thật). */
-export function createOrder({ orderCode, customerName, phoneNumber, email, shippingAddress,
-  shippingMethod, paymentMethod, subtotal, shippingFee, discount, note, items }) {
+/** Tạo đơn COD, trừ kho và xóa giỏ trong cùng giao dịch. */
+export function createOrder({ orderCode, userId, customerName, phoneNumber, email, shippingAddress, note, couponCode }) {
   const d = db();
-  d.exec('BEGIN');
+  d.exec('BEGIN IMMEDIATE');
   try {
+    const cart = getCart({ userId });
+    const coupon = couponCode ? evaluateCartCoupon(cart, couponCode, userId) : null;
+    const fail = (message) => { d.exec('ROLLBACK'); return { error: message }; };
+    if (!cart.items.length) return fail('Giỏ hàng đang trống.');
+    if (coupon && !coupon.success) return fail(coupon.message);
+
+    const reserve = d.prepare('UPDATE products SET total_stock = total_stock - ?, sold_count = sold_count + ? WHERE id = ? AND in_stock = 1 AND total_stock >= ?');
+    for (const item of cart.items) {
+      if (!Number.isSafeInteger(item.quantity) || item.quantity < 1
+        || (item.variantId && !item.variantAvailable)
+        || !reserve.run(item.quantity, item.quantity, item.productId, item.quantity).changes) {
+        return fail(`Số lượng còn lại của “${item.name}” đã thay đổi. Vui lòng kiểm tra giỏ hàng.`);
+      }
+    }
+    const shippingFee = getShippingFee(cart.subtotal);
+    const discount = coupon?.discountAmount ?? 0;
     const createdAt = new Date().toISOString().slice(0, 19);
     const info = d.prepare(`INSERT INTO orders
-      (order_code, created_at, customer_name, phone_number, email, shipping_address, shipping_method,
-       payment_method, status, subtotal, shipping_fee, discount, tracking_number, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(orderCode, createdAt, customerName, phoneNumber, email || '', shippingAddress,
-        shippingMethod, paymentMethod, 'Đang xử lý', subtotal, shippingFee, discount, null, note || null);
+      (user_id, order_code, created_at, customer_name, phone_number, email, shipping_address, shipping_method,
+       payment_method, status, subtotal, shipping_fee, discount, tracking_number, note, coupon_code)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(userId, orderCode, createdAt, customerName, phoneNumber, email, shippingAddress,
+        'Giao hàng tiêu chuẩn', 'Thanh toán khi nhận hàng (COD)', 'Đang xử lý', cart.subtotal, shippingFee, discount, null, note || null, coupon?.code ?? null);
 
     const orderId = Number(info.lastInsertRowid);
     const insItem = d.prepare(`INSERT INTO order_items
       (order_id, product_id, product_name, product_slug, image_url, variant_name, unit_price, quantity)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-    for (const it of items || []) {
-      insItem.run(orderId, it.productId, it.productName, it.productSlug, it.imageUrl,
+    for (const it of cart.items) {
+      insItem.run(orderId, it.productId, it.name, it.slug, it.imageUrl,
         it.variantName ?? null, it.unitPrice, it.quantity);
     }
 
@@ -455,8 +519,10 @@ export function createOrder({ orderCode, customerName, phoneNumber, email, shipp
       VALUES (?, ?, ?, ?, ?, ?, ?)`);
     insStep.run(orderId, 'Đơn hàng đã đặt', 'Quý khách đã đặt đơn hàng thành công', createdAt, 1, 1, 0);
 
+    d.prepare('DELETE FROM cart_items WHERE cart_id = ?').run(cart.id);
+    const order = getOrderById(orderId);
     d.exec('COMMIT');
-    return getOrderById(orderId);
+    return order;
   } catch (err) {
     d.exec('ROLLBACK');
     throw err;
@@ -465,8 +531,8 @@ export function createOrder({ orderCode, customerName, phoneNumber, email, shipp
 
 /* ---------------------------------------------------------------- addresses */
 
-export function getAddresses() {
-  return db().prepare('SELECT * FROM addresses ORDER BY is_default DESC, id').all().map((r) => ({
+export function getAddresses(userId) {
+  return db().prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, id').all(userId).map((r) => ({
     id: r.id,
     receiverName: r.receiver_name,
     phoneNumber: r.phone_number,
@@ -474,6 +540,20 @@ export function getAddresses() {
     isDefault: !!r.is_default,
     label: r.label,
   }));
+}
+
+export function saveAddress(userId, id, { receiverName, phoneNumber, fullAddress, label }) {
+  if (id) {
+    db().prepare('UPDATE addresses SET receiver_name = ?, phone_number = ?, full_address = ?, label = ? WHERE id = ? AND user_id = ?')
+      .run(receiverName, phoneNumber, fullAddress, label, id, userId);
+  } else {
+    db().prepare('INSERT INTO addresses (user_id, receiver_name, phone_number, full_address, label) VALUES (?, ?, ?, ?, ?)')
+      .run(userId, receiverName, phoneNumber, fullAddress, label);
+  }
+}
+
+export function deleteAddress(userId, id) {
+  db().prepare('DELETE FROM addresses WHERE id = ? AND user_id = ?').run(id, userId);
 }
 
 /* -------------------------------------------------------------------- users */
@@ -487,6 +567,7 @@ function mapUser(r) {
     phoneNumber: r.phone_number,
     birthday: r.birthday,
     role: r.role || 'customer',
+    customerTier: r.customer_tier,
     status: r.status || 'active',
     createdAt: r.created_at,
   };
@@ -499,6 +580,10 @@ export function getUserByEmail(email) {
 
 export function getUserById(id) {
   return mapUser(db().prepare('SELECT * FROM users WHERE id = ?').get(id));
+}
+
+export function getUserPasswordHash(id) {
+  return db().prepare('SELECT password_hash FROM users WHERE id = ?').get(id)?.password_hash;
 }
 
 export function createUser({ fullName, email, phoneNumber, passwordHash, role = 'customer' }) {
@@ -514,8 +599,37 @@ export function updateUserProfile(id, { fullName, phoneNumber, email, birthday }
     .run(fullName, phoneNumber, email, birthday || null, id);
 }
 
-export function updateUserPassword(id, passwordHash) {
-  db().prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+export function updateUserPassword(id, passwordHash, resetToken = null) {
+  const d = db();
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    if (resetToken && getPasswordResetUser(resetToken) !== id) {
+      d.exec('ROLLBACK');
+      return false;
+    }
+    d.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+    d.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+    d.prepare('DELETE FROM password_resets WHERE user_id = ?').run(id);
+    d.exec('COMMIT');
+    return true;
+  } catch (error) {
+    d.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function createPasswordReset(userId, token) {
+  db().prepare('INSERT OR REPLACE INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+    .run(userId, tokenDigest(token), new Date(Date.now() + 30 * 60_000).toISOString());
+}
+
+export function getPasswordResetUser(token) {
+  if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const row = db().prepare(`
+    SELECT u.id FROM password_resets r JOIN users u ON u.id = r.user_id
+    WHERE r.token_hash = ? AND r.expires_at > ? AND u.status = 'active'
+  `).get(tokenDigest(token), new Date().toISOString());
+  return row?.id ?? null;
 }
 
 export function listUsers() {
@@ -524,10 +638,16 @@ export function listUsers() {
 
 export function setUserStatus(id, status) {
   db().prepare('UPDATE users SET status = ? WHERE id = ?').run(status, id);
+  if (status !== 'active') db().prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
 }
 
 export function setUserRole(id, role) {
-  db().prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+  const changed = db().prepare('UPDATE users SET role = ? WHERE id = ? AND role <> ?').run(role, id, role);
+  if (changed.changes) db().prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+}
+
+export function setCustomerTier(id, tier) {
+  return db().prepare("UPDATE users SET customer_tier = ? WHERE id = ? AND role = 'customer'").run(tier, id).changes;
 }
 
 export function deleteUser(id) {
@@ -538,15 +658,15 @@ export { mapUser };
 
 /* ----------------------------------------------------------------- sessions */
 
-export function createSession(token, userId, expiresAt) {
-  db().prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run(token, userId, new Date().toISOString(), expiresAt);
+export function createSession(token, userId, expiresAt, scope = 'customer') {
+  db().prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, scope) VALUES (?, ?, ?, ?, ?)')
+    .run(token, userId, new Date().toISOString(), expiresAt, scope);
 }
 
 /** Trả về user nếu phiên còn hạn, ngược lại null (và xoá phiên hết hạn). */
-export function getSessionUser(token) {
+export function getSessionUser(token, scope = 'customer') {
   if (!token) return null;
-  const row = db().prepare('SELECT * FROM sessions WHERE token = ?').get(token);
+  const row = db().prepare('SELECT * FROM sessions WHERE token = ? AND scope = ?').get(token, scope);
   if (!row) return null;
 
   if (new Date(row.expires_at).getTime() < Date.now()) {
@@ -555,12 +675,12 @@ export function getSessionUser(token) {
   }
 
   const user = getUserById(row.user_id);
-  if (!user || user.status !== 'active') return null;
+  if (!user || user.status !== 'active' || user.role !== scope) return null;
   return user;
 }
 
-export function deleteSession(token) {
-  if (token) db().prepare('DELETE FROM sessions WHERE token = ?').run(token);
+export function deleteSession(token, scope = 'customer') {
+  if (token) db().prepare('DELETE FROM sessions WHERE token = ? AND scope = ?').run(token, scope);
 }
 
 export function purgeExpiredSessions() {
@@ -587,11 +707,11 @@ export function getCart({ userId, sessionKey }) {
   const cart = findOrCreateCart({ userId, sessionKey });
   const items = db().prepare(`
     SELECT ci.id, ci.product_id, ci.variant_id, ci.quantity,
-           p.name, p.slug, p.price, p.original_price, p.image_url, p.brand, p.total_stock,
-           v.name AS variant_name, v.price AS variant_price
+           p.name, p.slug, p.price, p.original_price, p.image_url, p.brand, p.total_stock, p.category_slug,
+           v.name AS variant_name, v.price AS variant_price, v.in_stock AS variant_in_stock
     FROM cart_items ci
     JOIN products p ON p.id = ci.product_id
-    LEFT JOIN product_variants v ON v.id = ci.variant_id
+    LEFT JOIN product_variants v ON v.id = ci.variant_id AND v.product_id = p.id
     WHERE ci.cart_id = ?
     ORDER BY ci.id`).all(cart.id);
 
@@ -601,6 +721,8 @@ export function getCart({ userId, sessionKey }) {
       id: r.id,
       productId: r.product_id,
       variantId: r.variant_id,
+      variantAvailable: Boolean(r.variant_in_stock),
+      categorySlug: r.category_slug,
       quantity: r.quantity,
       name: r.name,
       slug: r.slug,
@@ -737,6 +859,15 @@ export function addReview({ productId, userId, authorName, rating, comment }) {
   recalcProductRating(productId);
 }
 
+export function hasDeliveredProduct(userId, productId) {
+  return Boolean(db().prepare(`SELECT 1 FROM orders o JOIN order_items i ON i.order_id = o.id
+    WHERE o.user_id = ? AND o.archived = 0 AND o.status = 'Đã giao' AND i.product_id = ? LIMIT 1`).get(userId, productId));
+}
+
+export function hasProductReview(userId, productId) {
+  return Boolean(db().prepare('SELECT 1 FROM product_reviews WHERE user_id = ? AND product_id = ? LIMIT 1').get(userId, productId));
+}
+
 export function recalcProductRating(productId) {
   const d = db();
   const agg = d.prepare(`SELECT COUNT(*) AS n, AVG(rating) AS avg
@@ -831,7 +962,7 @@ const DEFAULT_SETTINGS_FALLBACK = {
   hotline: '1900 8888',
   support_email: 'cskh@cuttayshop.vn',
   default_shipping_fee: '30000',
-  freeship_threshold: '250000',
+  freeship_threshold: '0',
   warehouse_address: '',
   maintenance_mode: '0',
 };
@@ -1000,13 +1131,8 @@ export function updateCategory(id, input) {
 }
 
 export function deleteCategory(id) {
-  const d = db();
-  const row = d.prepare('SELECT slug FROM categories WHERE id = ?').get(id);
-  if (!row) return false;
-  const used = d.prepare('SELECT COUNT(*) AS n FROM products WHERE category_slug = ?').get(row.slug);
-  if (used.n > 0) return false;
-  d.prepare('DELETE FROM categories WHERE id = ?').run(id);
-  return true;
+  return Boolean(db().prepare(`DELETE FROM categories WHERE id = ?
+    AND NOT EXISTS (SELECT 1 FROM products WHERE category_slug = categories.slug COLLATE NOCASE)`).run(id).changes);
 }
 
 /* ----------------------------------------------------------------- coupons */
@@ -1014,15 +1140,8 @@ export function deleteCategory(id) {
 export function createCoupon(input) {
   const d = db();
   const info = d.prepare(`INSERT INTO coupons
-    (code, title, description, discount_amount, discount_percent, min_order_value, valid_until, is_active, category_limit)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(String(input.code || '').toUpperCase().trim(), input.title || '', input.description || '',
-      Number(input.discountAmount) || 0,
-      input.discountPercent ? Number(input.discountPercent) : null,
-      Number(input.minOrderValue) || 0,
-      input.validUntil || '2026-12-31',
-      input.isActive === false ? 0 : 1,
-      input.categoryLimit || 'Tất cả');
+    (code, title, description, discount_amount, discount_percent, min_order_value, valid_until, is_active, category_limit, effect, audience)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...couponValues(input));
   return getCouponById(Number(info.lastInsertRowid));
 }
 
@@ -1033,17 +1152,14 @@ export function getCouponById(id) {
 
 export function updateCoupon(id, input) {
   db().prepare(`UPDATE coupons SET code = ?, title = ?, description = ?, discount_amount = ?,
-      discount_percent = ?, min_order_value = ?, valid_until = ?, is_active = ?, category_limit = ?
-    WHERE id = ?`)
-    .run(String(input.code || '').toUpperCase().trim(), input.title || '', input.description || '',
-      Number(input.discountAmount) || 0,
-      input.discountPercent ? Number(input.discountPercent) : null,
-      Number(input.minOrderValue) || 0,
-      input.validUntil || '2026-12-31',
-      input.isActive === false ? 0 : 1,
-      input.categoryLimit || 'Tất cả',
-      id);
+      discount_percent = ?, min_order_value = ?, valid_until = ?, is_active = ?, category_limit = ?, effect = ?, audience = ?
+    WHERE id = ?`).run(...couponValues(input), id);
   return getCouponById(id);
+}
+
+function couponValues(input) {
+  return [input.code, input.title, input.description, input.discountAmount, input.discountPercent,
+    input.minOrderValue, input.validUntil, Number(input.isActive), input.categoryLimit, input.effect, input.audience];
 }
 
 export function deleteCoupon(id) {
@@ -1058,28 +1174,35 @@ export { ORDER_STATUSES };
 
 export function updateOrderStatus(id, status) {
   const d = db();
-  const order = d.prepare('SELECT * FROM orders WHERE id = ?').get(id);
-  if (!order) return null;
-
-  d.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?')
-    .run(status, new Date().toISOString().slice(0, 19), id);
-
-  // Ghi thêm bước vào lịch sử vận đơn
-  const { n } = d.prepare('SELECT COUNT(*) AS n FROM order_tracking_steps WHERE order_id = ?').get(id);
-  d.prepare(`INSERT INTO order_tracking_steps
-    (order_id, title, description, timestamp, is_completed, is_current, sort_order)
-    VALUES (?, ?, ?, ?, 1, 1, ?)`)
-    .run(id, status, `Trạng thái đơn hàng được cập nhật: ${status}`,
-      new Date().toISOString().slice(0, 19), n);
-
-  d.prepare('UPDATE order_tracking_steps SET is_current = 0 WHERE order_id = ? AND sort_order < ?')
-    .run(id, n);
-
-  return getOrderById(id);
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const order = getOrderById(id);
+    if (!order || order.status === status || ['Đã hủy', 'Đã giao'].includes(order.status)) {
+      d.exec('COMMIT');
+      return order;
+    }
+    const now = new Date().toISOString().slice(0, 19);
+    d.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(status, now, id);
+    if (status === 'Đã hủy') {
+      const restore = d.prepare('UPDATE products SET total_stock = total_stock + ?, sold_count = MAX(0, sold_count - ?) WHERE id = ?');
+      for (const item of order.items) restore.run(item.quantity, item.quantity, item.productId);
+    }
+    d.prepare('UPDATE order_tracking_steps SET is_current = 0 WHERE order_id = ?').run(id);
+    d.prepare(`INSERT INTO order_tracking_steps
+      (order_id, title, description, timestamp, is_completed, is_current, sort_order)
+      VALUES (?, ?, ?, ?, 1, 1, ?)`)
+      .run(id, status, `Trạng thái đơn hàng được cập nhật: ${status}`, now, order.trackingHistory.length);
+    const updated = getOrderById(id);
+    d.exec('COMMIT');
+    return updated;
+  } catch (error) {
+    d.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 export function updateOrderTracking(id, trackingNumber) {
-  db().prepare('UPDATE orders SET tracking_number = ? WHERE id = ?').run(trackingNumber || null, id);
+  db().prepare('UPDATE orders SET tracking_number = ? WHERE id = ? AND archived = 0').run(trackingNumber || null, id);
   return getOrderById(id);
 }
 
@@ -1156,22 +1279,22 @@ export function deleteBanner(id) {
 
 export function getDashboardStats() {
   const d = db();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
   const revenueToday = d.prepare(`SELECT COALESCE(SUM(subtotal + shipping_fee - discount), 0) AS v
-    FROM orders WHERE substr(created_at, 1, 10) = ? AND status <> 'Đã hủy'`).get(today).v;
+    FROM orders WHERE archived = 0 AND date(COALESCE(updated_at, created_at), '+7 hours') = ? AND status = 'Đã giao'`).get(today).v;
 
-  const ordersToday = d.prepare('SELECT COUNT(*) AS n FROM orders WHERE substr(created_at, 1, 10) = ?')
+  const ordersToday = d.prepare("SELECT COUNT(*) AS n FROM orders WHERE archived = 0 AND date(created_at, '+7 hours') = ?")
     .get(today).n;
 
-  const totalOrders = d.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
-  const totalCustomers = d.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'customer'").get().n;
+  const totalOrders = d.prepare('SELECT COUNT(*) AS n FROM orders WHERE archived = 0').get().n;
+  const totalCustomers = d.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'customer' AND password_hash <> ''").get().n;
   const lowStock = d.prepare('SELECT COUNT(*) AS n FROM products WHERE total_stock <= 10').get().n;
   const pendingReviews = d.prepare("SELECT COUNT(*) AS n FROM product_reviews WHERE status = 'pending'").get().n;
   const newMessages = d.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'").get().n;
 
   const totalRevenue = d.prepare(`SELECT COALESCE(SUM(subtotal + shipping_fee - discount), 0) AS v
-    FROM orders WHERE status <> 'Đã hủy'`).get().v;
+    FROM orders WHERE archived = 0 AND status = 'Đã giao'`).get().v;
 
   return {
     revenueToday, ordersToday, totalOrders, totalCustomers,
@@ -1187,7 +1310,7 @@ export function getSalesByCategory() {
     FROM order_items oi
     JOIN products p ON p.id = oi.product_id
     JOIN orders o ON o.id = oi.order_id
-    WHERE o.status <> 'Đã hủy'
+    WHERE o.archived = 0 AND o.status = 'Đã giao'
     GROUP BY p.category_name
     ORDER BY revenue DESC`).all();
 }

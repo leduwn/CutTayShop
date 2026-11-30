@@ -2,7 +2,7 @@
 import * as repo from '../repository.mjs';
 import { toCatalogFilters, sendHtml, redirect } from '../http/utils.mjs';
 import { cartIdentity } from '../http/session.mjs';
-import { renderHome, renderPrivacy } from '../views/home.mjs';
+import { renderHome } from '../views/home.mjs';
 import { renderCatalog, renderProductDetail } from '../views/catalog.mjs';
 import {
   renderCart, renderCheckout, renderOrderSuccess, renderTracking,
@@ -15,16 +15,7 @@ import {
 } from '../views/content.mjs';
 import { newOrderCode } from '../format.mjs';
 
-const SHIPPING_FEES = { standard: 30000, express: 45000 };
-const SHIPPING_LABELS = {
-  standard: 'Giao hàng tiêu chuẩn',
-  express: 'Giao hàng hỏa tốc 2H',
-};
-const PAYMENT_LABELS = {
-  cod: 'Thanh toán khi nhận hàng (COD)',
-  vietqr: 'Chuyển khoản VietQR',
-  demo_bank: 'Thẻ ATM / Internet Banking',
-};
+import { requireLogin } from './account.mjs';
 
 export function registerStorefrontRoutes(router) {
   /* ------------------------------------------------------------- trang chủ */
@@ -34,14 +25,13 @@ export function registerStorefrontRoutes(router) {
       categories: repo.getCategories(),
       trustBenefits: repo.getTrustBenefits(),
       promoBanners: repo.getPromoBanners(),
-      dealCountdown: repo.getDealCountdown(),
       hotDeals: repo.getHotDeals(),
       featuredProducts: repo.getFeaturedProducts(),
       newArrivals: repo.getNewArrivals(),
     }));
   });
 
-  router.get('/privacy', (req, res) => sendHtml(res, renderPrivacy()));
+  router.get('/privacy', (req, res) => redirect(res, '/chinh-sach/bao-mat'));
 
   /* --------------------------------------------------------------- catalog */
 
@@ -136,171 +126,87 @@ export function registerStorefrontRoutes(router) {
 
   router.get('/gio-hang', (req, res) => {
     const cart = repo.getCart(cartIdentity(req));
+    const couponCode = (req.query.coupon || '').trim().slice(0, 64);
     sendHtml(res, renderCart({
-      cart,
+      cart, couponCode,
+      coupon: couponCode && cart.items.length ? repo.evaluateCartCoupon(cart, couponCode, req.user?.id) : null,
       suggestedProducts: repo.getFeaturedProducts(),
-      availableCoupons: repo.getCoupons(),
     }));
   });
 
   /* ------------------------------------------------------------ thanh toán */
 
-  router.get('/thanh-toan', (req, res) => {
+  function checkoutPage(req, res, couponCode, fields = {}, error = '', status = 200) {
     const cart = repo.getCart(cartIdentity(req));
-    sendHtml(res, renderCheckout({ cart, user: req.user }));
+    const coupon = couponCode ? repo.evaluateCartCoupon(cart, couponCode, req.user.id) : null;
+    sendHtml(res, renderCheckout({
+      cart, user: req.user, fields, couponCode, savedAddress: repo.getAddresses(req.user.id)[0],
+      shippingFee: cart.items.length ? repo.getShippingFee(cart.subtotal) : 0,
+      discount: coupon?.discountAmount || 0,
+      error: error || (coupon && !coupon.success ? coupon.message : ''),
+    }), status);
+  }
+
+  router.get('/thanh-toan', (req, res) => {
+    if (requireLogin(req, res)) return;
+    checkoutPage(req, res, (req.query.coupon || '').trim().slice(0, 64));
   });
 
   router.post('/thanh-toan', (req, res) => {
+    if (requireLogin(req, res)) return;
     const body = req.body || {};
-    const fullName = (body.fullName || '').trim();
-    const phoneNumber = (body.phoneNumber || '').trim();
-    const city = (body.city || '').trim();
-    const district = (body.district || '').trim();
-    const address = (body.address || '').trim();
-
-    const identity = cartIdentity(req);
-    const cart = repo.getCart(identity);
-
-    if (!fullName || !phoneNumber || !city || !district || !address) {
-      return sendHtml(res, renderCheckout({ cart, user: req.user }), 400);
+    const get = (key) => typeof body[key] === 'string' ? body[key].trim() : '';
+    const fields = {
+      fullName: get('fullName'), phoneNumber: get('phoneNumber'),
+      address: get('address'), note: get('note'),
+    };
+    const couponCode = get('couponCode').slice(0, 64);
+    if (!fields.fullName || fields.fullName.length > 120 || !/^[0-9+ .()-]{7,25}$/.test(fields.phoneNumber)
+      || !fields.address || fields.address.length > 300 || fields.note.length > 500) {
+      return checkoutPage(req, res, couponCode, fields, 'Vui lòng kiểm tra thông tin người nhận và địa chỉ.', 400);
     }
-
-    if (!cart.items.length) {
-      return redirect(res, '/gio-hang');
+    if (body.paymentMethod && body.paymentMethod !== 'cod') {
+      return checkoutPage(req, res, couponCode, fields, 'Vui lòng chọn thanh toán khi nhận hàng.', 400);
     }
-
-    const shippingMethod = body.shippingMethod === 'express' ? 'express' : 'standard';
-    const paymentMethod = ['cod', 'vietqr', 'demo_bank'].includes(body.paymentMethod)
-      ? body.paymentMethod
-      : 'cod';
-
-    const items = cart.items.map((it) => ({
-      productId: it.productId,
-      productName: it.name,
-      productSlug: it.slug,
-      imageUrl: it.imageUrl,
-      variantName: it.variantName,
-      unitPrice: it.unitPrice,
-      quantity: it.quantity,
-    }));
-
-    const subtotal = cart.subtotal;
-    const shippingFee = SHIPPING_FEES[shippingMethod];
-    const discount = 0;
 
     const order = repo.createOrder({
-      orderCode: newOrderCode(),
-      userId: req.user ? req.user.id : null,
-      customerName: fullName,
-      phoneNumber,
-      email: body.email || '',
-      shippingAddress: `${address}, ${district}, ${city}`,
-      shippingMethod: SHIPPING_LABELS[shippingMethod],
-      paymentMethod: PAYMENT_LABELS[paymentMethod],
-      subtotal,
-      shippingFee,
-      discount,
-      note: body.note || null,
-      items,
+      orderCode: newOrderCode(), userId: req.user.id, customerName: fields.fullName,
+      phoneNumber: fields.phoneNumber, email: req.user.email, shippingAddress: fields.address,
+      note: fields.note, couponCode,
     });
-
-    // Trừ tồn kho + xoá giỏ sau khi đặt thành công
-    for (const it of cart.items) repo.adjustStock(it.productId, -it.quantity);
-    repo.clearCart(identity);
-
-    repo.logAudit({
-      userId: req.user ? req.user.id : null,
-      action: 'create_order',
-      entity: 'order',
-      entityId: order.id,
-      detail: `${order.orderCode} — ${subtotal}₫`,
-    });
-
-    redirect(res, `/dat-hang-thanh-cong?code=${encodeURIComponent(order.orderCode)}`);
+    if (order.error) return checkoutPage(req, res, couponCode, fields, order.error, 409);
+    repo.logAudit({ userId: req.user.id, action: 'create_order', entity: 'order', entityId: order.id, detail: order.orderCode });
+    redirect(res, '/dat-hang-thanh-cong?code=' + encodeURIComponent(order.orderCode), 303);
   });
 
   router.get('/dat-hang-thanh-cong', (req, res) => {
-    const code = (req.query.code || '').trim();
-    let order = code ? repo.getOrderByCode(code) : null;
-
-    if (!order) {
-      // Fallback giống CheckoutController: dựng đơn demo khi không tìm thấy mã
-      const demo = repo.getProductBySlug('tai-nghe-chup-tai-studio-pro-wireless');
-      order = {
-        orderCode: code || 'CTS-2026-DEMO',
-        customerName: req.query.name || 'Khách hàng CutTayShop',
-        phoneNumber: req.query.phone || '0988 123 456',
-        email: 'nguyenvanan@gmail.com',
-        shippingAddress: req.query.addr || 'Số 18, Nguyễn Đình Chiểu, Hai Bà Trưng, Hà Nội',
-        paymentMethod: req.query.pay === 'vietqr'
-          ? 'Chuyển khoản VietQR'
-          : (req.query.pay === 'demo_bank' ? 'Thẻ ATM / Internet Banking' : 'Thanh toán khi nhận hàng (COD)'),
-        createdAt: new Date().toISOString().slice(0, 19),
-        status: 'Đang xử lý',
-        subtotal: 1490000,
-        shippingFee: 30000,
-        discount: 20000,
-        totalAmount: 1500000,
-        items: demo ? [{
-          productId: demo.id,
-          productName: demo.name,
-          productSlug: demo.slug,
-          imageUrl: demo.imageUrl,
-          variantName: demo.variants[0]?.name || null,
-          unitPrice: demo.price,
-          quantity: 1,
-          totalPrice: demo.price,
-        }] : [],
-      };
-    }
-
-    sendHtml(res, renderOrderSuccess({
-      order,
-      recommendedProducts: repo.getFeaturedProducts(),
-    }));
+    if (requireLogin(req, res)) return;
+    const order = repo.getOrderByCode(req.query.code, req.user.id);
+    if (!order) return notFound(res);
+    sendHtml(res, renderOrderSuccess({ order, recommendedProducts: repo.getFeaturedProducts() }));
   });
 
-  /* -------------------------------------------------------- tra cứu vận đơn */
-
   router.get('/tra-cuu-don-hang', (req, res) => {
-    const code = (req.query.code || '').trim();
-    const model = {
-      queryCode: code || null,
-      phoneNumber: req.query.phone || null,
-      order: null,
-      hasSearched: false,
-      errorMessage: null,
-    };
-
-    if (code) {
-      model.hasSearched = true;
-      model.order = repo.getOrderByCode(code);
-      if (!model.order) {
-        model.errorMessage = `Không tìm thấy đơn hàng với mã "${code}". Vui lòng kiểm tra lại thông tin.`;
-      }
-    }
-
-    sendHtml(res, renderTracking(model));
+    if (requireLogin(req, res)) return;
+    const code = (req.query.code || '').trim().slice(0, 64);
+    const order = repo.getOrderByCode(code, req.user.id);
+    sendHtml(res, renderTracking({
+      queryCode: code, order, hasSearched: Boolean(code),
+      errorMessage: code && !order ? 'Không tìm thấy mã đơn hàng trong tài khoản của bạn.' : '',
+    }), code && !order ? 404 : 200);
   });
 
   router.post('/tra-cuu-don-hang', (req, res) => {
-    const code = (req.body?.queryCode || '').trim();
-    if (!code) {
-      return sendHtml(res, renderTracking({
-        queryCode: null,
-        phoneNumber: null,
-        order: null,
-        hasSearched: false,
-        errorMessage: 'Vui lòng nhập mã đơn hàng cần tra cứu',
-      }), 400);
-    }
-    redirect(res, `/tra-cuu-don-hang?code=${encodeURIComponent(code)}`);
+    if (requireLogin(req, res)) return;
+    const code = typeof req.body?.queryCode === 'string' ? req.body.queryCode.trim().slice(0, 64) : '';
+    if (!code) return sendHtml(res, renderTracking({ errorMessage: 'Vui lòng nhập mã đơn hàng cần tra cứu.' }), 400);
+    redirect(res, '/tra-cuu-don-hang?code=' + encodeURIComponent(code), 303);
   });
+
 
   /* ------------------------------------------------------------- khuyến mãi */
   router.get('/flash-sale', (req, res) => {
     sendHtml(res, renderFlashSale({
-      countdown: repo.getDealCountdown(),
       deals: repo.getHotDeals(),
       categories: repo.getCategories(),
     }));
@@ -308,7 +214,7 @@ export function registerStorefrontRoutes(router) {
 
   router.getAny(['/khuyen-mai', '/deals'], (req, res) => {
     sendHtml(res, renderPromotionIndex({
-      coupons: repo.getCoupons(),
+      coupons: repo.getCoupons().filter(repo.isCurrentCoupon),
       hotDeals: repo.getHotDeals(),
       banners: repo.getPromoBanners(),
     }));

@@ -156,9 +156,10 @@ export function footer() {
 
 /* --------------------------------------------------------------- bottom nav */
 
-export function bottomNav() {
+export function bottomNav(active) {
+  const isCart = active === 'cart';
   return `<nav class="bottom-nav" aria-label="Thanh điều hướng di động">
-  <a href="/" class="bottom-nav-item active">
+  <a href="/" class="bottom-nav-item${isCart ? '' : ' active'}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
       <polyline points="9 22 9 12 15 12 15 22"></polyline>
@@ -180,7 +181,7 @@ export function bottomNav() {
     </svg>
     <span>Ưu đãi</span>
   </a>
-  <a href="/gio-hang" class="bottom-nav-item" style="position: relative;" aria-label="Giỏ hàng">
+  <a href="/gio-hang" class="bottom-nav-item${isCart ? ' active' : ''}" style="position: relative;" aria-label="Giỏ hàng"${isCart ? ' aria-current="page"' : ''}>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="9" cy="21" r="1"></circle>
       <circle cx="20" cy="21" r="1"></circle>
@@ -292,10 +293,9 @@ export function layout({ title, body, styles = '', scripts = '', active = '' }) 
   </main>
 
   ${footer()}
-  ${bottomNav()}
+  ${bottomNav(active)}
   ${aiWidget()}
 
-  <script src="/js/cart-state.js"></script>
   <script src="/js/cart-api.js"></script>
   <script src="/js/scroll-reveal.js"></script>
   <script src="/js/homepage-motion.js"></script>
@@ -673,20 +673,11 @@ export function accountNav(currentAction) {
   };
 
   return `<aside class="account-nav-card">
-  <div class="user-summary-card">
-    <div class="user-avatar-circle">NA</div>
-    <div class="user-info">
-      <div class="user-name">Nguyễn Văn An</div>
-      <div class="user-tier-badge">👑 CutTayShop+ Vàng</div>
-    </div>
-  </div>
-
   <nav class="account-menu-nav">
     ${item('/tai-khoan', 'Index', '📊', 'Tổng quan tài khoản')}
     ${item('/tai-khoan/don-hang', ['Orders', 'OrderDetail'], '📦', 'Đơn hàng của tôi')}
     ${item('/tai-khoan/dia-chi', 'Addresses', '📍', 'Sổ địa chỉ nhận hàng')}
     ${item('/tai-khoan/ma-giam-gia', 'Vouchers', '🎟️', 'Kho voucher của tôi')}
-    ${item('/tai-khoan/cuttayshop-plus', 'Loyalty', '⭐', 'Đặc quyền CutTayShop+')}
     ${item('/tai-khoan/ho-so', 'Profile', '👤', 'Hồ sơ cá nhân')}
     ${item('/tai-khoan/doi-mat-khau', 'ChangePassword', '🔒', 'Đổi mật khẩu')}
     ${item('/tai-khoan/danh-gia', 'Reviews', '✍️', 'Đánh giá sản phẩm')}
