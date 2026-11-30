@@ -3,6 +3,7 @@ import * as repo from '../repository.mjs';
 import { sendJson } from '../http/utils.mjs';
 import { cartIdentity } from '../http/session.mjs';
 import { n0 } from '../format.mjs';
+import { registerChatRoute } from './chat.mjs';
 
 export function registerApiRoutes(router) {
   /* ------------------------------------------------------- gợi ý tìm kiếm */
@@ -200,27 +201,5 @@ export function registerApiRoutes(router) {
     });
   });
 
-  /* ------------------------------------------------------------ AI assistant */
-
-  router.post('/api/v1/ai/chat', (req, res) => {
-    const msg = String(req.body?.message || '').trim().toLowerCase();
-    let reply;
-    let suggestions = null;
-
-    if (msg.includes('tai nghe') || msg.includes('âm thanh') || msg.includes('headphone')) {
-      const p = repo.getProductBySlug('tai-nghe-chup-tai-studio-pro-wireless');
-      reply = 'CutTay AI gợi ý bạn mẫu **Tai nghe Studio Pro Wireless** chống ồn chủ động ANC 40h pin, đang có ưu đãi giảm 40% chỉ 1.490.000đ!';
-      if (p) suggestions = [{ name: p.name, slug: p.slug, price: p.price, imageUrl: p.imageUrl }];
-    } else if (msg.includes('mũ') || msg.includes('thời trang') || msg.includes('hoodie')) {
-      const p = repo.getProductBySlug('mu-luoi-trai-cotton-street-style-2026');
-      reply = 'Đối với phong cách dạo phố trẻ trung, **Mũ lưỡi trai Cotton Street Style 2026** màu Be Vintage đang là best-seller tuần này của CutTayShop!';
-      if (p) suggestions = [{ name: p.name, slug: p.slug, price: p.price, imageUrl: p.imageUrl }];
-    } else if (msg.includes('ship') || msg.includes('giao hàng') || msg.includes('vận chuyển')) {
-      reply = 'CutTayShop hỗ trợ **Giao hàng hỏa tốc 2H** tại nội thành Hà Nội & TP.HCM, và 2-3 ngày toàn quốc. Đơn từ 250.000đ nhập mã `FREESHIP50` được miễn phí ship bạn nhé!';
-    } else {
-      reply = 'Xin chào! Tôi là CutTay AI - Trợ lý mua sắm thông minh. Bạn có thể hỏi tôi về gợi ý quà tặng, kiểm tra deal hot hôm nay hoặc chính sách đổi trả 7 ngày!';
-    }
-
-    sendJson(res, { reply, suggestions });
-  });
+  registerChatRoute(router);
 }

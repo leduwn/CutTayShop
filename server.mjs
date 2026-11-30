@@ -3,6 +3,7 @@
  * Chạy: node server.mjs  (hoặc npm start)
  */
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +22,9 @@ import { registerApiRoutes } from './src/routes/api.mjs';
 import { render404, render403, render500, renderSessionExpired, renderMaintenance } from './src/views/errors.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const envFile = join(here, '.env');
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
 const PUBLIC_DIR = join(here, 'public');
 const PORT = Number(process.env.PORT) || 5139;
 
@@ -110,7 +114,7 @@ const server = createServer((req, res) => {
   });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, process.env.HOST, () => {
   console.log(`CutTayShop (Node.js + SQLite) đang chạy tại http://localhost:${PORT}`);
   console.log(`  Storefront : http://localhost:${PORT}/`);
   console.log(`  Admin      : http://localhost:${PORT}/admin`);

@@ -1838,7 +1838,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 380px;
+  max-height: min(380px, 45dvh);
   overflow-y: auto;
 }
 
@@ -1847,6 +1847,15 @@
   border-radius: var(--radius-lg);
   font-size: 0.875rem;
   line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-msg-user {
+  background-color: var(--color-primary);
+  color: var(--color-primary-text);
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
 }
 
 .ai-msg-bot {
@@ -1890,7 +1899,26 @@
 
 .ai-input {
   flex: 1;
+  min-width: 0;
   font-size: 0.875rem;
   color: var(--color-text-primary);
-  outline: none;
+}
+
+.ai-product-link {
+  display: block;
+  margin-top: 8px;
+  text-decoration: underline;
+}
+
+.ai-support-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 16px 12px;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.ai-support-links a {
+  text-decoration: underline;
 }

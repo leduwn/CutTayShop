@@ -304,13 +304,13 @@ async function checkApi() {
       },
     },
     {
-      label: 'POST /api/v1/ai/chat',
+      label: 'POST /api/v1/ai/chat (từ chối câu hỏi rỗng)',
       run: async () => {
         const res = await request('/api/v1/ai/chat', {
-          method: 'POST', json: true, body: { message: 'tai nghe nao tot' }, jar,
+          method: 'POST', json: true, body: { message: '  ' }, jar,
         });
         const data = await res.json();
-        return typeof data.reply === 'string';
+        return res.status === 400 && typeof data.reply === 'string' && data.suggestions.length === 0;
       },
     },
   ];

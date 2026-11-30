@@ -69,6 +69,12 @@ Mở http://localhost:5139
 
 Lần chạy đầu tự tạo `data/cuttayshop.db` và nạp dữ liệu mẫu (32 sản phẩm, 10 danh mục, 3 bài blog, 4 voucher, 3 đơn hàng).
 
+### Trợ lý CutTay AI
+
+Sao chép [`.env.example`](.env.example) thành `.env`, điền `CUTTAY_AI_API_KEY` và chạy `npm start`. URL và model Vilao AI có sẵn trong file mẫu. Git bỏ qua `.env` và backend đọc file này lúc khởi động.
+
+Trên website, mở **Hỏi CutTay AI** để nhập câu hỏi hoặc chọn một gợi ý. Backend gửi câu hỏi, tối đa sáu tin nhắn gần nhất và danh mục sản phẩm công khai từ SQLite tới Vilao AI.
+
 ### Các lệnh khác
 
 ```bash
@@ -241,7 +247,7 @@ Mọi route `/admin/*` đều qua `guard()` — yêu cầu `role = 'admin'`.
 | `GET` | `/api/v1/wishlist` | Danh sách yêu thích |
 | `POST` | `/api/v1/wishlist/toggle` | Bật/tắt yêu thích `{productId}` |
 | `POST` | `/api/v1/reviews` | Gửi đánh giá `{productId, rating, comment}` |
-| `POST` | `/api/v1/ai/chat` | Trợ lý CutTay AI `{message}` |
+| `POST` | `/api/v1/ai/chat` | Trợ lý CutTay AI `{message, history?}`, trả `{reply, suggestions, source}` khi thành công |
 
 API yêu cầu đăng nhập trả `401` kèm `{ requiresLogin: true }`.
 

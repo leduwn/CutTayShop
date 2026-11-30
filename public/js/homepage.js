@@ -173,38 +173,71 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Quick chip suggestion handling
     const chips = aiCard.querySelectorAll('.ai-chip');
     const aiBody = aiCard.querySelector('.ai-card-body');
+    const aiForm = aiCard.querySelector('[data-ai-form]');
+    const input = aiForm.elements.message;
+    const sendButton = aiForm.querySelector('button[type="submit"]');
+    const history = [];
+    const priceFormat = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 
-    chips.forEach(chip => {
-      chip.addEventListener('click', () => {
-        const text = chip.textContent.trim();
-        // Append user question
-        const userMsg = document.createElement('div');
-        userMsg.className = 'ai-msg';
-        userMsg.style.cssText = 'background: var(--color-primary); color: var(--color-primary-text); align-self: flex-end; border-bottom-right-radius: 4px;';
-        userMsg.textContent = text;
-        aiBody.appendChild(userMsg);
+    function addMessage(text, role) {
+      const bubble = document.createElement('div');
+      bubble.className = `ai-msg ai-msg-${role}`;
+      bubble.textContent = text;
+      aiBody.appendChild(bubble);
+      aiBody.scrollTop = aiBody.scrollHeight;
+      return bubble;
+    }
 
-        // Simulate AI response
-        setTimeout(() => {
-          const botMsg = document.createElement('div');
-          botMsg.className = 'ai-msg ai-msg-bot';
-          if (text.includes('tai nghe')) {
-            botMsg.textContent = 'Em gợi ý mẫu "Studio Pro Wireless" đang có flash sale giảm 40% (còn 1.490.000₫) và được đánh giá 4.9⭐ nhé anh/chị!';
-          } else if (text.includes('vận chuyển')) {
-            botMsg.textContent = 'CutTayShop giao nhanh 2H trong nội thành và 2-3 ngày toàn quốc. Đơn từ 300k được miễn phí vận chuyển ạ!';
-          } else {
-            botMsg.textContent = 'CutTay AI luôn sẵn sàng hỗ trợ anh/chị tìm kiếm sản phẩm phong cách với giá tốt nhất hôm nay!';
+    async function sendQuestion(text) {
+      const message = text.trim();
+      if (!message || sendButton.disabled) return;
+      sendButton.disabled = true;
+      for (const chip of chips) chip.disabled = true;
+      addMessage(message, 'user');
+      const answer = addMessage('Đang trả lời…', 'bot');
+
+      try {
+        const response = await fetch('/api/v1/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, history }),
+        });
+        const data = await response.json();
+        answer.textContent = data.reply;
+
+        if (response.ok) {
+          history.push({ role: 'user', content: message }, { role: 'assistant', content: data.reply });
+          if (history.length > 6) history.splice(0, history.length - 6);
+
+          for (const product of data.suggestions) {
+            const link = document.createElement('a');
+            link.className = 'ai-product-link';
+            link.href = '/san-pham/' + encodeURIComponent(product.slug);
+            link.textContent = `${product.name} · ${priceFormat.format(product.price)}`;
+            answer.appendChild(link);
           }
-          aiBody.appendChild(botMsg);
-          aiBody.scrollTop = aiBody.scrollHeight;
-        }, 500);
-
+        }
+      } catch {
+        answer.textContent = 'Không kết nối được với trợ lý AI. Vui lòng thử lại hoặc dùng mục Hỗ trợ bên dưới.';
+      } finally {
+        sendButton.disabled = false;
+        for (const chip of chips) chip.disabled = false;
         aiBody.scrollTop = aiBody.scrollHeight;
-      });
+      }
+    }
+
+    aiForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!input.value.trim() || sendButton.disabled) return;
+      const message = input.value;
+      input.value = '';
+      sendQuestion(message);
     });
+    for (const chip of chips) {
+      chip.addEventListener('click', () => sendQuestion(chip.textContent));
+    }
   }
 
   // 5. Global Keyboard Handling (Escape key closes search dropdown and AI widget)

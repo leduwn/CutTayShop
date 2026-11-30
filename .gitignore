@@ -1,6 +1,11 @@
 # Phụ thuộc
 node_modules/
 
+# Cấu hình cục bộ
+.env
+.env.*
+!.env.example
+
 # Database SQLite (tự sinh khi chạy)
 data/cuttayshop.db
 data/cuttayshop.db-wal

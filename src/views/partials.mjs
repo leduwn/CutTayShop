@@ -203,16 +203,14 @@ export function bottomNav() {
 
 export function aiWidget() {
   return `<div class="ai-widget-wrap">
-  <div class="ai-widget-card" data-ai-card role="dialog" aria-modal="false" aria-label="Trợ lý CutTay AI (Bản thử nghiệm / Demo Preview)" aria-hidden="true">
+  <div id="cuttay-ai-chat" class="ai-widget-card" data-ai-card role="dialog" aria-label="Trợ lý CutTay AI" aria-hidden="true">
     <div class="ai-card-header">
       <div style="display: flex; align-items: center; gap: 8px;">
         <span style="font-size: 1.25rem;">✨</span>
         <div>
           <div style="display: flex; align-items: center; gap: 6px;">
             <span style="font-weight: 700; font-size: 0.9375rem; color: var(--color-text-primary);">CutTay AI</span>
-            <span class="badge-capsule badge-mint" style="font-size: 0.625rem; padding: 2px 6px;">Bản thử nghiệm / Demo Preview</span>
           </div>
-          <div style="font-size: 0.6875rem; color: var(--color-text-muted); font-weight: 500;">Minh hoạ giao diện · Chưa kết nối API AI</div>
         </div>
       </div>
       <button type="button" class="btn-icon" data-ai-close aria-label="Đóng trợ lý AI" style="width: 28px; height: 28px;">
@@ -223,9 +221,9 @@ export function aiWidget() {
       </button>
     </div>
 
-    <div class="ai-card-body">
+    <div class="ai-card-body" role="log" aria-label="Hội thoại">
       <div class="ai-msg ai-msg-bot">
-        Xin chào! Mình là CutTay AI. Bạn cần tìm kiếm phong cách thời trang hay thiết bị công nghệ nào hôm nay?
+        Chào bạn! Mình có thể gợi ý sản phẩm theo nhu cầu, tìm ưu đãi hoặc giải đáp chính sách của shop.
       </div>
 
       <div class="ai-quick-chips">
@@ -234,18 +232,21 @@ export function aiWidget() {
         <button type="button" class="ai-chip">🚚 Chính sách vận chuyển</button>
       </div>
 
-      <div class="ai-support-fallback" style="margin-top: 16px; padding: 10px 12px; background: var(--color-surface-subtle); border-radius: var(--radius-sm); font-size: 0.75rem; color: var(--color-text-muted); text-align: center; border: 1px dashed var(--color-border-subtle); line-height: 1.4;">
-        Hỗ trợ khách hàng: <a href="mailto:hotro@cuttayshop.vn" style="color: var(--color-primary); font-weight: 600; text-decoration: underline;">hotro@cuttayshop.vn</a> | Hotline: <strong>1900-xxxx</strong>
-      </div>
     </div>
 
-    <div class="ai-card-footer">
-      <input type="text" class="ai-input" placeholder="Hỏi CutTay AI điều gì đó..." aria-label="Nhập câu hỏi cho trợ lý AI" />
-      <button type="button" class="btn-pill btn-pill-primary btn-pill-sm" style="padding: 6px 12px;">Gửi</button>
+    <form class="ai-card-footer" method="post" action="/api/v1/ai/chat" data-ai-form>
+      <input type="text" class="ai-input" name="message" maxlength="1200" autocomplete="off" required placeholder="Hỏi CutTay AI..." aria-label="Nhập câu hỏi cho trợ lý AI" />
+      <button type="submit" class="btn-pill btn-pill-primary btn-pill-sm" style="padding: 6px 12px;">Gửi</button>
+    </form>
+    <div class="ai-support-links">
+      <a href="/lien-he">Hỗ trợ</a>
+      <a href="/chinh-sach/giao-hang">Giao hàng</a>
+      <a href="/chinh-sach/doi-tra">Đổi trả</a>
+      <a href="/tra-cuu-don-hang">Tra cứu đơn hàng</a>
     </div>
   </div>
 
-  <button type="button" class="ai-widget-trigger" data-ai-trigger aria-label="Mở trợ lý AI CutTay">
+  <button type="button" class="ai-widget-trigger" data-ai-trigger aria-label="Mở trợ lý AI CutTay" aria-controls="cuttay-ai-chat" aria-expanded="false">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
     </svg>
