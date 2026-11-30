@@ -225,8 +225,8 @@ export function registerStorefrontRoutes(router) {
   router.get('/yeu-thich', (req, res) => {
     const saved = req.user ? repo.getWishlist(req.user.id) : [];
     sendHtml(res, renderWishlist({
-      products: saved.length ? saved : repo.getFeaturedProducts(),
-      savedCount: saved.length,
+      saved,
+      suggestions: saved.length ? [] : repo.getFeaturedProducts().slice(0, 4),
       isLoggedIn: !!req.user,
     }));
   });

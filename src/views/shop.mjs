@@ -444,42 +444,48 @@ ${model.hotDeals.map((p) => `      ${productCard(p)}`).join('\n')}
 
 /* ----------------------------------------------------------------- wishlist */
 
-export function renderWishlist(model) {
-  const products = Array.isArray(model) ? model : (model.products || []);
-  const savedCount = Array.isArray(model) ? 0 : (model.savedCount || 0);
-  const isLoggedIn = Array.isArray(model) ? false : !!model.isLoggedIn;
+export function renderWishlist({ saved, suggestions, isLoggedIn }) {
+  const hasSaved = saved.length > 0;
+  const cards = (products, isSaved) => `<div class="wishlist-grid">
+    ${products.map((product) => productCard(product, { wishlist: true, saved: isSaved })).join('\n')}
+  </div>`;
 
-  const heading = savedCount > 0 ? 'Sản phẩm bạn đã lưu' : 'Gợi ý sản phẩm nổi bật';
-  const label = savedCount > 0
-    ? `${savedCount} sản phẩm trong danh sách yêu thích`
-    : (isLoggedIn
-      ? 'Bấm tim trên thẻ sản phẩm để lưu vào danh sách'
-      : 'Đăng nhập để lưu sản phẩm yêu thích của bạn');
-
-  const body = `${pageHeaderEditorial({
-    badgeClass: 'badge-peach',
-    badgeIcon: '❤️',
-    badgeText: 'Bộ sưu tập yêu thích của bạn',
-    title: 'Sản Phẩm Yêu Thích',
-    subtitle: 'Lưu giữ những món đồ bạn quan tâm để dễ dàng theo dõi biến động giá và mua sắm bất cứ lúc nào.',
-  })}
-
-<div class="container-custom" style="padding-top: 32px; padding-bottom: 64px;">
-  <div id="wishlist-container" data-wishlist-view>
-    <div class="wishlist-items-section">
-      <div class="wishlist-header-row">
-        <h2 class="section-title">${heading}</h2>
-        <span class="text-muted" data-wishlist-count-label>${label}</span>
-      </div>
-
-      <div class="product-grid" style="margin-top: 24px;">
-${products.map((p) => `        ${productCard(p)}`).join('\n')}
+  const empty = `<section class="wishlist-state" aria-labelledby="wishlist-state-heading">
+    <div class="wishlist-state-copy">
+      <h2 id="wishlist-state-heading">${isLoggedIn ? 'Danh sách của bạn đang trống' : 'Lưu lại những món bạn thích'}</h2>
+      <p>${isLoggedIn
+        ? 'Bấm vào biểu tượng trái tim trên sản phẩm để lưu và xem lại ở đây.'
+        : 'Đăng nhập để lưu sản phẩm vào tài khoản và tìm lại chúng khi cần.'}</p>
+      <div class="wishlist-state-actions">
+        ${isLoggedIn ? '' : '<a class="btn-pill btn-pill-primary" href="/dang-nhap?returnUrl=%2Fyeu-thich">Đăng nhập</a>'}
+        <a class="btn-pill ${isLoggedIn ? 'btn-pill-primary' : 'btn-pill-secondary'}" href="/san-pham">Khám phá sản phẩm</a>
       </div>
     </div>
-  </div>
-</div>`;
+    <div class="wishlist-art" aria-hidden="true">
+      <img class="wishlist-art-headphones" src="/images/compositions/hero/headphones-cutout.webp" alt="" width="691" height="659" />
+      <img class="wishlist-art-watch" src="/images/compositions/promos/smartwatch-cutout.webp" alt="" />
+    </div>
+  </section>
+  ${suggestions.length ? `<section class="wishlist-suggestions" aria-labelledby="wishlist-suggestions-heading">
+    <h2 id="wishlist-suggestions-heading" class="section-title">Gợi ý cho bạn</h2>
+    ${cards(suggestions, false)}
+  </section>` : ''}`;
 
-  return layout({ title: 'Danh Sách Yêu Thích — CutTayShop', body });
+  const body = `<div class="container-custom wishlist-page">
+    <nav class="wishlist-breadcrumb" aria-label="Đường dẫn">
+      <a href="/">Trang chủ</a><span aria-hidden="true">/</span><span aria-current="page">Yêu thích</span>
+    </nav>
+    <div class="wishlist-heading">
+      <div>
+        <h1 id="wishlist-heading">Sản phẩm yêu thích</h1>
+        ${hasSaved ? `<p>${saved.length} sản phẩm đã lưu</p>` : ''}
+      </div>
+      ${hasSaved ? '<a class="btn-pill btn-pill-secondary" href="/gio-hang">Xem giỏ hàng</a>' : ''}
+    </div>
+    ${hasSaved ? `<section class="wishlist-saved" aria-labelledby="wishlist-heading">${cards(saved, true)}</section>` : empty}
+  </div>`;
+
+  return layout({ title: 'Sản phẩm yêu thích', body, active: 'wishlist' });
 }
 
 /* ------------------------------------------------------------------ so sánh */

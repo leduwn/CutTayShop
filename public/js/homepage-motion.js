@@ -199,9 +199,7 @@
   function initMicroFeedbacks() {
     // 1. Wishlist Heart Pop
     document.querySelectorAll('.product-card-wishlist').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+      btn.addEventListener('click', () => {
         btn.classList.remove('heart-popped');
         // Force reflow for re-triggering keyframe
         void btn.offsetWidth;

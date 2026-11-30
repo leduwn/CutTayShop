@@ -217,8 +217,7 @@
     gap: 8px;
   }
 
-  /* Hide wishlist and account in top header on small mobile screens */
-  .header-actions a[href="/yeu-thich"],
+  /* The account link is available in the mobile bottom navigation. */
   .header-actions a[href="/tai-khoan"] {
     display: none !important;
   }

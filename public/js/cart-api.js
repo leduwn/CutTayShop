@@ -183,7 +183,15 @@
       const addBtn = e.target.closest('[data-add-to-cart]');
       if (addBtn) {
         e.preventDefault();
-        await addToCart(Number(addBtn.getAttribute('data-add-to-cart')), 1);
+        if (addBtn.disabled) return;
+        addBtn.disabled = true;
+        try {
+          await addToCart(Number(addBtn.dataset.addToCart), 1);
+        } catch {
+          toast('Chưa thể thêm vào giỏ hàng. Vui lòng thử lại.', 'error');
+        } finally {
+          addBtn.disabled = false;
+        }
         return;
       }
 
@@ -217,12 +225,18 @@
         e.preventDefault();
         const card = wishBtn.closest('.product-card');
         const id = card && Number(card.dataset.productId);
-        if (id) {
+        if (!id || wishBtn.disabled) return;
+        wishBtn.disabled = true;
+        try {
           const result = await toggleWishlist(id);
           if (result.success) {
             wishBtn.classList.toggle('active', result.added);
-            if (!result.added && location.pathname === '/yeu-thich') window.location.reload();
+            if (location.pathname === '/yeu-thich') window.location.reload();
           }
+        } catch {
+          toast('Chưa thể cập nhật danh sách yêu thích. Vui lòng thử lại.', 'error');
+        } finally {
+          wishBtn.disabled = false;
         }
       }
     });

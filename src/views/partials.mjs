@@ -60,7 +60,7 @@ export function header({ active = '' } = {}) {
         </svg>
       </button>
 
-      <a href="/yeu-thich" class="btn-icon action-btn-wrap" aria-label="Danh sách yêu thích">
+      <a href="/yeu-thich" class="btn-icon action-btn-wrap" aria-label="Danh sách yêu thích"${active === 'wishlist' ? ' aria-current="page"' : ''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
         </svg>
@@ -159,7 +159,7 @@ export function footer() {
 export function bottomNav(active) {
   const isCart = active === 'cart';
   return `<nav class="bottom-nav" aria-label="Thanh điều hướng di động">
-  <a href="/" class="bottom-nav-item${isCart ? '' : ' active'}">
+  <a href="/" class="bottom-nav-item${isCart || active === 'wishlist' ? '' : ' active'}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
       <polyline points="9 22 9 12 15 12 15 22"></polyline>
@@ -365,13 +365,13 @@ export function ratingStars(value) {
 
 /* ------------------------------------------------------------- product card */
 
-export function productCard(p) {
+export function productCard(p, { wishlist = false, saved = false } = {}) {
   const badge = p.badgeText
     ? `<span class="badge-capsule badge-sale product-card-badge">${esc(p.badgeText)}</span>`
     : '';
 
   let progress = '';
-  if (p.isHotDeal && p.totalStock > 0) {
+  if (!wishlist && p.isHotDeal && p.totalStock > 0) {
     const percent = Math.min(100, Math.round((p.soldCount / p.totalStock) * 100));
     progress = `<div class="product-card-progress" role="progressbar" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100">
         <div class="product-card-progress-bar" style="width: ${percent}%;"></div>
@@ -383,7 +383,11 @@ export function productCard(p) {
     ? `<span class="product-card-original-price">${n0(p.originalPrice)}₫</span>`
     : '';
 
-  return `<article class="product-card"
+  const available = p.inStock && p.totalStock > 0;
+  const wishlistLabel = saved ? 'Bỏ yêu thích ' + p.name : 'Lưu yêu thích ' + p.name;
+  const titleTag = saved ? 'h2' : 'h3';
+
+  return `<article class="product-card${wishlist ? ' wishlist-card' : ''}"
          data-product-id="${p.id}"
          data-product-name="${esc(p.name)}"
          data-product-slug="${esc(p.slug)}"
@@ -391,8 +395,8 @@ export function productCard(p) {
          data-product-image="${esc(p.imageUrl)}">
   <div class="product-card-thumb-wrap">
     ${badge}
-    <button type="button" class="product-card-wishlist" aria-label="Thêm vào danh sách yêu thích">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <button type="button" class="product-card-wishlist${saved ? ' active' : ''}" aria-label="${wishlist ? esc('Yêu thích ' + p.name) : 'Thêm vào danh sách yêu thích'}"${wishlist ? ` aria-pressed="${saved}" title="${esc(wishlistLabel)}"` : ''}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
       </svg>
     </button>
@@ -403,15 +407,15 @@ export function productCard(p) {
 
   <div class="product-card-body">
     <div class="product-card-category">${esc(p.categoryName)}</div>
-    <h3 class="product-card-name">
+    <${titleTag} class="product-card-name">
       <a href="/san-pham/${esc(p.slug)}">${esc(p.name)}</a>
-    </h3>
+    </${titleTag}>
 
-    <div class="product-card-rating">
+    ${!wishlist || p.reviewCount > 0 ? `<div class="product-card-rating">
       <span class="product-card-star">★</span>
       <span style="font-weight: 700; color: var(--color-text-primary);">${fixed1(p.rating)}</span>
       <span>(${n0(p.reviewCount)})</span>
-    </div>
+    </div>` : ''}
 
     ${progress}
 
@@ -421,12 +425,14 @@ export function productCard(p) {
         ${original}
       </div>
 
-      <button type="button" class="product-card-add-btn" aria-label="Thêm ${esc(p.name)} vào giỏ hàng">
+      ${wishlist ? `<button type="button" class="btn-pill btn-pill-secondary wishlist-card-add" data-add-to-cart="${p.id}"${available ? '' : ' disabled'}>
+        ${available ? 'Thêm vào giỏ' : 'Hết hàng'}
+      </button>` : `<button type="button" class="product-card-add-btn" aria-label="Thêm ${esc(p.name)} vào giỏ hàng">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <line x1="12" y1="5" x2="12" y2="19"></line>
           <line x1="5" y1="12" x2="19" y2="12"></line>
         </svg>
-      </button>
+      </button>`}
     </div>
   </div>
 </article>`;
